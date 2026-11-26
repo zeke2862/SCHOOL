@@ -313,6 +313,40 @@ export default function SubstituteTeachingPage() {
     await load();
   }
 
+  // 已排定的代課教師修正：教務主任／系統管理員S／管理員A（資料庫 can_fix_substitute() 同樣會擋）
+  const [canFix, setCanFix] = useState(false);
+  const [fixId, setFixId] = useState<string | null>(null);
+  const [fixOpts, setFixOpts] = useState<TeacherOption[]>([]);
+  const [fixPick, setFixPick] = useState('');
+  useEffect(() => {
+    supabase.rpc('can_fix_substitute').then(({ data }) => setCanFix(data === true));
+  }, []);
+
+  async function startFix(row: AssignmentRow) {
+    setFixId(row.id);
+    setFixPick('');
+    setFixOpts([]);
+    const { data } = await supabase.rpc('available_substitute_teachers', {
+      p_academic_year: effectiveYear ?? currentTerm?.academic_year,
+      p_term: effectiveTerm ?? currentTerm?.term,
+      p_weekday: weekdayOfDate(row.substitute_date),
+      p_period_no: row.period_no,
+      p_date: row.substitute_date,
+    });
+    const list = (data ?? []).map((r: any) => ({ id: r.teacher_id, name: r.teacher_name }));
+    // 空堂查詢查不到時（或日期不在目前學期），退回全體教師，由人工確認
+    setFixOpts(list.length > 0 ? list : teachers.filter((t) => t.id !== row.original_teacher_id && t.id !== row.substitute_teacher_id));
+  }
+
+  async function submitFix(row: AssignmentRow) {
+    if (!fixPick) return alert('請先選新的代課教師');
+    if (!confirm(`將 ${row.substitute_date} 第${row.period_no}節的代課教師改為「${teacherNameById[fixPick] ?? ''}」？會通知請假老師、新舊代課老師。`)) return;
+    const { error } = await supabase.rpc('change_substitute_teacher', { p_id: row.id, p_new_teacher: fixPick });
+    if (error) return alert('修正失敗：' + error.message);
+    setFixId(null);
+    await load();
+  }
+
   async function handleCancel(row: AssignmentRow) {
     if (!perms.userId) return;
     const { error } = await supabase.from('substitute_assignments').update({ status: '已取消', cancelled_at: new Date().toISOString() }).eq('id', row.id);
@@ -514,10 +548,28 @@ export default function SubstituteTeachingPage() {
                 <td style={{ padding: 8 }}>第{a.period_no}節</td>
                 <td style={{ padding: 8 }}>{a.subject}</td>
                 <td style={{ padding: 8 }}>{teacherNameById[a.original_teacher_id] ?? '—'}</td>
-                <td style={{ padding: 8 }}>{a.substitute_teacher_id ? teacherNameById[a.substitute_teacher_id] ?? '—' : '尚未安排'}</td>
+                <td style={{ padding: 8 }}>
+                  {fixId === a.id ? (
+                    <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      <select value={fixPick} onChange={(e) => setFixPick(e.target.value)} style={{ padding: 4 }}>
+                        <option value="">{fixOpts.length ? '選新的代課教師' : '查詢中…'}</option>
+                        {fixOpts.map((t) => (
+                          <option key={t.id} value={t.id}>{t.name}</option>
+                        ))}
+                      </select>
+                      <button onClick={() => submitFix(a)} style={{ fontSize: 12, padding: '4px 8px' }}>確定</button>
+                      <button onClick={() => setFixId(null)} style={{ fontSize: 12, padding: '4px 8px' }}>取消修正</button>
+                    </span>
+                  ) : a.substitute_teacher_id ? teacherNameById[a.substitute_teacher_id] ?? '—' : '尚未安排'}
+                </td>
                 <td style={{ padding: 8 }}>{a.reason || '—'}</td>
                 <td style={{ padding: 8 }}>{a.status}</td>
-                <td style={{ padding: 8 }}>
+                <td style={{ padding: 8, whiteSpace: 'nowrap' }}>
+                  {canFix && a.status === '已排定' && a.substitute_teacher_id && fixId !== a.id && (
+                    <button onClick={() => startFix(a)} style={{ fontSize: 12, padding: '4px 10px', marginRight: 6 }}>
+                      修正代課
+                    </button>
+                  )}
                   {(a.status === '已排定' || a.status === '待安排' || a.status === '待核准') && (
                     <button onClick={() => handleCancel(a)} style={{ fontSize: 12, padding: '4px 10px' }}>
                       取消
