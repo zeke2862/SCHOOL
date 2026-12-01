@@ -647,12 +647,6 @@ export const TABLE_DEFS: TableDef[] = [
     "hasDefault": false
    },
    {
-    "name": "first_recorded_by",
-    "type": "uuid",
-    "notNull": false,
-    "hasDefault": false
-   },
-   {
     "name": "first_recorded_at",
     "type": "ts",
     "notNull": true,
