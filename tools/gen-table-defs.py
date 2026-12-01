@@ -252,6 +252,12 @@ EXTRA_DEFS = [
     "hasDefault": False
    },
    {
+    "name": "first_recorded_by",
+    "type": "uuid",
+    "notNull": False,
+    "hasDefault": False
+   },
+   {
     "name": "first_recorded_at",
     "type": "ts",
     "notNull": True,
