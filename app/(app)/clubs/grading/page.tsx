@@ -5,6 +5,7 @@ import { supabase, getCurrentTeacherId } from '@/lib/supabaseClient';
 import { useIsMobile } from '@/lib/useIsMobile';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
 import { classSortKey, compareByClassThenSeat, hasCurrentEnrollment } from '@/lib/clubOrder';
+import { getClubHiddenStudentNos } from '@/lib/hiddenStudents';
 import { canSeeAllClubs } from '@/lib/clubAccess';
 
 type ClubOption = { id: string; name: string };
@@ -110,7 +111,17 @@ export default function ClubGradingPage() {
       .eq('club_id', clubId);
     const scoreMap = new Map((scoreRows ?? []).map((s: any) => [s.student_no, s]));
 
-    const built: ScoreRow[] = (memberRows ?? []).filter((r: any) => hasCurrentEnrollment(r.students?.enrollments, term)).map((r: any) => {
+    let hiddenNos: Set<string>;
+    try {
+      hiddenNos = await getClubHiddenStudentNos((memberRows ?? []).map((r: any) => r.student_no));
+    } catch (e: any) {
+      setError(e.message);
+      setRows([]);
+      setLoading(false);
+      return;
+    }
+
+    const built: ScoreRow[] = (memberRows ?? []).filter((r: any) => !hiddenNos.has(r.student_no) && hasCurrentEnrollment(r.students?.enrollments, term)).map((r: any) => {
       // club_members 和 enrollments 之間沒有直接外鍵，所以從 students 底下展開 enrollments
       const raw = r.students?.enrollments;
       const enrollmentList = Array.isArray(raw) ? raw : raw ? [raw] : [];

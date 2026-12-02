@@ -27,6 +27,18 @@ import { supabase } from './supabaseClient';
 const HIDDEN_STATUSES = new Set(['休學', '轉學', '退學', '畢業', '肄業']);
 
 /**
+ * 社團名單用：不分身分（管理者也一樣）都要隱藏休學／轉學／退學等學生。
+ * 走資料庫函式（sql/170），因為不是每個看得到社團名單的身分都能讀 student_status_changes。
+ * 查詢失敗直接丟錯，由呼叫端顯示，避免把應隱藏的學生默默列出來。
+ */
+export async function getClubHiddenStudentNos(studentNos: string[]): Promise<Set<string>> {
+  if (studentNos.length === 0) return new Set();
+  const { data, error } = await supabase.rpc('hidden_student_nos', { p_student_nos: studentNos });
+  if (error) throw new Error('讀取學生異動狀態失敗：' + error.message);
+  return new Set((data ?? []) as string[]);
+}
+
+/**
  * 傳入一批學號，回傳其中「目前最新狀態」屬於休學/轉學/退學/畢業/肄業的學號集合。
  * 用來在「isAdminInCurrentView() 為 false」（真教師帳號、或管理員切換教師視角
  * 預覽）時，對已經查回來的名冊再過濾一次，見上面的說明。

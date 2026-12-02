@@ -1,6 +1,7 @@
 import { supabase } from './supabaseClient';
 import type { SheetRows } from './schoolWideDataQueries';
 import { fetchAllPaged } from './schoolWideDataQueries';
+import { getClubHiddenStudentNos } from './hiddenStudents';
 
 // ============================================================
 // 【2026-08 新增】管理員S反映「一鍵上傳/下載中功能上有缺失分頁」——原本
@@ -214,8 +215,15 @@ export async function fetchCurrentClubRosterSheet(academicYear: number, term: st
       ? { data: [] as any[], error: null }
       : await supabase.from('club_members').select('club_id, student_no, status, students(name)').in('club_id', clubIds).order('student_no');
   if (memberErr) return { name: CLUB_ROSTER_SHEET_NAME, aoa: [['讀取社團成員失敗：' + memberErr.message]] };
+  // 休學／轉學／退學學生不列入名冊（上傳只做新增/更新，漏列不會刪掉他們的社團紀錄）
+  let hiddenNos: Set<string>;
+  try {
+    hiddenNos = await getClubHiddenStudentNos((members ?? []).map((m: any) => m.student_no));
+  } catch (e: any) {
+    return { name: CLUB_ROSTER_SHEET_NAME, aoa: [[e.message]] };
+  }
   const membersByClub = new Map<string, any[]>();
-  (members ?? []).forEach((m: any) => {
+  (members ?? []).filter((m: any) => !hiddenNos.has(m.student_no)).forEach((m: any) => {
     const arr = membersByClub.get(m.club_id) ?? [];
     arr.push(m);
     membersByClub.set(m.club_id, arr);

@@ -6,6 +6,7 @@ import { useIsMobile } from '@/lib/useIsMobile';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
 import { classSortKey, compareByClassThenSeat, hasCurrentEnrollment } from '@/lib/clubOrder';
 import { canSeeAllClubs } from '@/lib/clubAccess';
+import { getClubHiddenStudentNos } from '@/lib/hiddenStudents';
 import ClubRollBookPrint from '@/components/rollbook/ClubRollBookPrint';
 
 type ClubOption = { id: string; name: string; teacher_name?: string; location?: string };
@@ -120,7 +121,16 @@ export default function ClubRosterPage() {
       setLoading(false);
       return;
     }
-    const rows: MemberRow[] = (memberRows ?? []).filter((r: any) => hasCurrentEnrollment(r.students?.enrollments, term)).map((r: any) => {
+    let hiddenNos: Set<string>;
+    try {
+      hiddenNos = await getClubHiddenStudentNos((memberRows ?? []).map((r: any) => r.student_no));
+    } catch (e: any) {
+      setError(e.message);
+      setMembers([]);
+      setLoading(false);
+      return;
+    }
+    const rows: MemberRow[] = (memberRows ?? []).filter((r: any) => !hiddenNos.has(r.student_no) && hasCurrentEnrollment(r.students?.enrollments, term)).map((r: any) => {
       // club_members 和 enrollments 之間沒有直接外鍵，所以從 students 底下展開 enrollments
       const raw = r.students?.enrollments;
       const enrollmentList = Array.isArray(raw) ? raw : raw ? [raw] : [];

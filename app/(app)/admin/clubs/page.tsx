@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
 import { classSortKey, compareByClassThenSeat, hasCurrentEnrollment } from '@/lib/clubOrder';
+import { getClubHiddenStudentNos } from '@/lib/hiddenStudents';
 import { useDepartmentPermissions } from '@/lib/useDepartmentPermissions';
 import { hasDepartment } from '@/lib/departments';
 import ClassClubListPrint from '@/components/rollbook/ClassClubListPrint';
@@ -168,7 +169,15 @@ export default function AdminClubsPage() {
       setMemberError('讀取社團名單失敗：' + memberErr.message);
       return;
     }
-    const activeRows = (memberRows ?? []).filter((r: any) => hasCurrentEnrollment(r.students?.enrollments, term));
+    let hiddenNos: Set<string>;
+    try {
+      hiddenNos = await getClubHiddenStudentNos((memberRows ?? []).map((r: any) => r.student_no));
+    } catch (e: any) {
+      setMemberError(e.message);
+      setMembers([]);
+      return;
+    }
+    const activeRows = (memberRows ?? []).filter((r: any) => !hiddenNos.has(r.student_no) && hasCurrentEnrollment(r.students?.enrollments, term));
     setHiddenMembers((memberRows ?? []).length - activeRows.length);
     const rows: MemberRow[] = activeRows.map((r: any) => {
       // club_members 和 enrollments 之間沒有直接外鍵，所以從 students 底下展開 enrollments
@@ -259,6 +268,15 @@ export default function AdminClubsPage() {
     const { data: studentRow } = await supabase.from('students').select('student_no').eq('student_no', studentNo).maybeSingle();
     if (!studentRow) {
       setMemberError(`查無學號 ${studentNo} 的學生資料，請確認學號是否正確`);
+      return;
+    }
+    try {
+      if ((await getClubHiddenStudentNos([studentNo])).has(studentNo)) {
+        setMemberError(`學號 ${studentNo} 目前是休學／轉學／退學等狀態，不能加入社團；如已復學，請先登錄復學`);
+        return;
+      }
+    } catch (e: any) {
+      setMemberError(e.message);
       return;
     }
     const club = clubs.find((c) => c.id === selectedClubId);
@@ -524,7 +542,7 @@ export default function AdminClubsPage() {
             {memberError && <p style={{ fontSize: 13, color: '#A32D2D', marginBottom: 12 }}>{memberError}</p>}
             {hiddenMembers > 0 && (
               <p style={{ fontSize: 12, color: 'var(--sub)', marginBottom: 8 }}>
-                另有 {hiddenMembers} 位休學／退學（無現行學籍）的學生未列入名單，復學後會自動回來。
+                另有 {hiddenMembers} 位休學／轉學／退學（或無現行學籍）的學生未列入名單。學期中異動者復學後會自動回來；開學前就離校者已改為退社。
               </p>
             )}
             <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>

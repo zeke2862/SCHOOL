@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { classSortKey } from '@/lib/clubOrder';
+import { getClubHiddenStudentNos } from '@/lib/hiddenStudents';
 
 type ClassInfo = { id: string; department: string; grade_level: string; class_name: string; homeroom: string };
 type StudentRow = { student_no: string; name: string; seat_no: number; club: string; teacher: string };
@@ -84,8 +85,11 @@ export default function ClassClubListPrint({
           if (c) memberClub.set(m.student_no, c); // 不在本學期的社團（舊學期）查不到，自然略過
         });
 
+        // 休學／轉學／退學學生不列入社團名單（管理者列印時也一樣）
+        const hiddenNos = await getClubHiddenStudentNos(enr.map((e) => e.student_no));
+
         const grouped: Record<string, StudentRow[]> = {};
-        enr.forEach((e) => {
+        enr.filter((e) => !hiddenNos.has(e.student_no)).forEach((e) => {
           const c = memberClub.get(e.student_no);
           (grouped[e.class_id] ??= []).push({
             student_no: e.student_no,

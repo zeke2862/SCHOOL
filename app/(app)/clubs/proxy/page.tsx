@@ -5,6 +5,7 @@ import { supabase, getCurrentTeacherId } from '@/lib/supabaseClient';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
 import { useCaps } from '@/lib/useCaps';
 import { classSortKey } from '@/lib/clubOrder';
+import { getClubHiddenStudentNos } from '@/lib/hiddenStudents';
 
 type ClassRow = { id: string; department: string; grade_level: string; class_name: string };
 type StudentRow = { student_no: string; name: string; seat_no: number };
@@ -132,7 +133,15 @@ export default function ClubProxyPage() {
       setBusy(false);
       return;
     }
-    const rows: StudentRow[] = (enr ?? []).map((r: any) => ({
+    let hiddenNos: Set<string>;
+    try {
+      hiddenNos = await getClubHiddenStudentNos((enr ?? []).map((r: any) => r.student_no));
+    } catch (e: any) {
+      setError(e.message);
+      setBusy(false);
+      return;
+    }
+    const rows: StudentRow[] = (enr ?? []).filter((r: any) => !hiddenNos.has(r.student_no)).map((r: any) => ({
       student_no: r.student_no,
       name: (Array.isArray(r.students) ? r.students[0]?.name : r.students?.name) ?? r.student_no,
       seat_no: r.seat_no,
