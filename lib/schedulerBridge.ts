@@ -121,7 +121,7 @@ export async function buildTeacherImportText(academicYear: number, term: string)
 
   const { data: classes, error: classErr } = await supabase
     .from('classes')
-    .select('id, grade_level, class_name, teachers(name)')
+    .select('id, grade_level, class_name, teachers!classes_homeroom_teacher_id_fkey(name)')
     .eq('academic_year', academicYear);
   if (classErr || !classes) return { text: '', warnings: ['讀取「班級與導師設定」失敗：' + (classErr?.message ?? '未知錯誤')] };
 

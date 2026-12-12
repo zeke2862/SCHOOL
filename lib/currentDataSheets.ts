@@ -63,7 +63,7 @@ export async function fetchCurrentAccountsSheet(accessToken?: string): Promise<S
 export async function fetchCurrentClassesSheet(academicYear: number): Promise<SheetRows> {
   const { data, error } = await supabase
     .from('classes')
-    .select('grade_level, class_name, department, teachers(name)')
+    .select('grade_level, class_name, department, teachers!classes_homeroom_teacher_id_fkey(name)')
     .eq('academic_year', academicYear)
     .order('grade_level')
     .order('class_name');

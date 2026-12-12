@@ -56,7 +56,7 @@ export default function ClassAccountsPage() {
     setLoading(true);
     const { data: classRows, error } = await supabase
       .from('classes')
-      .select('id, academic_year, grade_level, class_name, homeroom_teacher_id, teachers(name)')
+      .select('id, academic_year, grade_level, class_name, homeroom_teacher_id, teachers!classes_homeroom_teacher_id_fkey(name)')
       .order('academic_year', { ascending: false })
       .order('grade_level')
       .order('class_name');
