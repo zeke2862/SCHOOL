@@ -16,6 +16,8 @@ const TARGET_BY_CATEGORY: Record<string, { href: string; label: string }> = {
   學生資料變更: { href: '/review?tab=profile', label: '學生資料變更' },
   個資修改申請: { href: '/review?tab=profile', label: '個資修改申請' },
   考場通知: { href: '/exam-rosters', label: '考場名冊' },
+  請假待核准: { href: '/admin/scheduling-hub', label: '待核准的請假（排課與代課中心 → ④ 請假與代課）' },
+  請假結果: { href: '/leave', label: '我的請假結果' },
 };
 
 type Unread = { id: string; category: string; created_at: string };
