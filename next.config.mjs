@@ -24,6 +24,14 @@ const nextConfig = {
   // 1. 保留你本来的局域网与本地开发配置
   allowedDevOrigins: ['192.168.1.11', 'localhost:3000'],
 
+  // PDF（@react-pdf/renderer → pdfkit）執行時會動態載入 pdfkit/js/standard-fonts/*.cjs（內建字型度量資料），
+  // Vercel 的檔案追蹤抓不到動態載入的檔案，部署後會出現
+  // 「Cannot load the standard font "Helvetica"」而回 500（本機因為 node_modules 完整所以測不出來）。
+  // 這裡明確指定要把 pdfkit 的檔案包進所有產生 PDF 的 API。
+  outputFileTracingIncludes: {
+    '/api/reports/**/*': ['./node_modules/pdfkit/js/**/*'],
+  },
+
   // 型別錯誤與 ESLint 問題會讓建置失敗，避免有問題的版本被部署上線
   //（2026-11 起：本機 tsc 已無錯誤，所以不再略過；CI 也會跑同樣的檢查）
   typescript: {
