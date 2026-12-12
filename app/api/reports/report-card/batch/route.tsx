@@ -15,10 +15,28 @@ import { PDFDocument } from 'pdf-lib';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
 import { ReportCardDocument } from '@/lib/ReportCardDocument';
-import { getReportCardResult, canAccessClass, getActiveReportCardStyle } from '@/lib/reportCard';
+import { getReportCardResult, canAccessClass, getActiveReportCardStyle, createReportCardCache } from '@/lib/reportCard';
 import { getActiveTemplateBuffer, mergeReportCardDocx, mergeMultipleDocx } from '@/lib/reportCardDocxTemplate';
 import { getActiveXlsxTemplateBuffer, fillReportCardXlsx } from '@/lib/reportCardXlsxTemplate';
 import PizZip from 'pizzip';
+
+// 同時處理幾位學生的資料查詢（每位學生本身還會再同時送出十幾個查詢，這裡不要開太大，
+// 避免一次打爆 Supabase 連線）。
+const FETCH_CONCURRENCY = 6;
+
+async function mapPool<T, R>(items: T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (true) {
+      const i = next++;
+      if (i >= items.length) return;
+      out[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
 
 export async function POST(req: NextRequest) {
   const { classIds } = await req.json();
@@ -37,11 +55,10 @@ export async function POST(req: NextRequest) {
   if (!callerAuth.user) return NextResponse.json({ error: '登入憑證無效' }, { status: 401 });
 
   // ---- 2. 逐班檢查權限（導師只能印自己班，教務部門不限） ----
-  for (const classId of classIds) {
-    const allowed = await canAccessClass(callerAuth.user.id, classId);
-    if (!allowed) {
-      return NextResponse.json({ error: `沒有權限列印班級 ${classId} 的成績單` }, { status: 403 });
-    }
+  const allowedFlags = await Promise.all(classIds.map((classId: string) => canAccessClass(callerAuth.user.id, classId)));
+  const deniedIdx = allowedFlags.findIndex((ok) => !ok);
+  if (deniedIdx !== -1) {
+    return NextResponse.json({ error: `沒有權限列印班級 ${classIds[deniedIdx]} 的成績單` }, { status: 403 });
   }
 
   // ---- 3. 撈出這些班級、依班級→座號排序的所有學生 ----
@@ -78,16 +95,23 @@ export async function POST(req: NextRequest) {
   const notReady: { studentNo: string; studentName: string; reason: string }[] = [];
   const readyList: { enrollmentId: string; studentNo: string; studentName: string }[] = [];
 
-  for (const en of enrollments) {
-    const result = await getReportCardResult(en.id);
+  // 每位學生的資料只組一次，後面 PDF/docx/xlsx 直接重用（原本判斷完又重查一遍）。
+  // 學生之間分批同時處理；同班同學期共用的設定（比重/科目表/學期日期…）用 cache 只查一次。
+  // 結果依原本的座號順序放回陣列，輸出順序不受同時處理影響。
+  const cache = createReportCardCache();
+  const results = await mapPool(enrollments, FETCH_CONCURRENCY, (en: any) => getReportCardResult(en.id, cache));
+  const resultById = new Map<string, Extract<(typeof results)[number], { data: any }>>();
+  enrollments.forEach((en: any, i: number) => {
+    const result = results[i];
     // 用 'reason' in result 判斷、不要用 !result.ready：見上方 [enrollmentId]/route.tsx 的說明
     // （這個專案 tsconfig 的 strict:false 會讓 boolean 欄位當判別式的窄化失效）。
     if ('reason' in result) {
       notReady.push({ studentNo: result.studentNo, studentName: result.studentName, reason: result.reason });
     } else {
       readyList.push({ enrollmentId: en.id, studentNo: result.studentNo, studentName: result.studentName });
+      resultById.set(en.id, result as any);
     }
-  }
+  });
 
   if (notReady.length > 0 && !skipIncomplete) {
     return NextResponse.json(
@@ -117,8 +141,8 @@ export async function POST(req: NextRequest) {
     const zip = new PizZip();
     const usedNames = new Set<string>();
     for (const item of readyList) {
-      const result = await getReportCardResult(item.enrollmentId);
-      if ('reason' in result) continue;
+      const result = resultById.get(item.enrollmentId);
+      if (!result) continue;
       let xlsxBuffer: Buffer;
       try {
         xlsxBuffer = await fillReportCardXlsx(templateBuffer, result.data);
@@ -150,8 +174,8 @@ export async function POST(req: NextRequest) {
     const templateBuffer = await getActiveTemplateBuffer();
     const studentDocxBuffers: Buffer[] = [];
     for (const item of readyList) {
-      const result = await getReportCardResult(item.enrollmentId);
-      if ('reason' in result) continue;
+      const result = resultById.get(item.enrollmentId);
+      if (!result) continue;
       try {
         studentDocxBuffers.push(mergeReportCardDocx(templateBuffer, result.data));
       } catch (err: any) {
@@ -180,8 +204,8 @@ export async function POST(req: NextRequest) {
   const styleConfig = await getActiveReportCardStyle();
 
   for (const item of readyList) {
-    const result = await getReportCardResult(item.enrollmentId);
-    if ('reason' in result) continue; // 理論上不會發生，防呆用
+    const result = resultById.get(item.enrollmentId);
+    if (!result) continue; // 理論上不會發生，防呆用
     const pdfBuffer = await renderToBuffer(<ReportCardDocument data={result.data} styleConfig={styleConfig} />);
     const singlePdf = await PDFDocument.load(pdfBuffer);
     const copiedPages = await mergedPdf.copyPages(singlePdf, singlePdf.getPageIndices());

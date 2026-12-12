@@ -81,24 +81,100 @@ const DISCIPLINE_ITEMS = ['嘉獎', '小功', '大功', '警告', '小過', '大
 // 單一學生、單一學期：組出「成績通知書」裡一個學期需要的所有資料（科目成績、
 // 該學期的出席/懲獎、班排名/班人數）。學年成績通知書會呼叫這支函式各一次，
 // 分別拿上學期/下學期的資料，兩份合併成一張表。
-async function buildTermBlock(enrollmentId: string): Promise<TermBlock | null> {
+// 同一批列印（同班同學期的學生）共用的查詢快取：grading_rules / curriculum /
+// academic_terms / conduct_point_defaults 這些「全班都一樣」的資料，一批只查一次。
+// 快取只活在單次 API 請求內（呼叫端 new Map() 傳進來），不會跨請求，不會有過期問題。
+export type ReportCardCache = Map<string, Promise<any>>;
+export function createReportCardCache(): ReportCardCache {
+  return new Map();
+}
+function memo<T>(cache: ReportCardCache | undefined, key: string, fn: () => PromiseLike<T>): Promise<T> {
+  if (!cache) return Promise.resolve(fn());
+  let hit = cache.get(key);
+  if (!hit) {
+    hit = Promise.resolve(fn());
+    cache.set(key, hit);
+  }
+  return hit;
+}
+
+async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache): Promise<TermBlock | null> {
   const { data: enrollment } = await supabaseAdmin
     .from('enrollments')
-    .select('id, term, class_id, classes(academic_year, grade_level)')
+    .select('id, term, class_id, student_no, classes(academic_year, grade_level)')
     .eq('id', enrollmentId)
     .maybeSingle();
   if (!enrollment) return null;
   const cls = (enrollment as any).classes;
+  const studentNo = (enrollment as any).student_no;
 
-  // 期中/期末/平時 各佔比重（%），成績單科目表格的「35% 35% 30% 100%」那一列
-  // 用得到，直接抓 grading_rules，跟成績單「外頁」封面頁那組數字（buildPolicySummary）
-  // 同一個資料來源，不會兩邊數字對不起來。
-  const { data: gradingRow } = await supabaseAdmin
-    .from('grading_rules')
-    .select('midterm_weight, final_weight, daily_weight')
-    .eq('academic_year', cls.academic_year)
-    .eq('term', enrollment.term)
-    .maybeSingle();
+  // 底下這些查詢彼此沒有相依，一次同時送出（原本是一個接一個 await）。
+  // 各項說明（為什麼要查、公式怎麼來）見下方各變數使用處。
+  const [
+    gradingRes,
+    locksRes,
+    subjectRes,
+    curriculumRes,
+    examtypeRes,
+    totalRes,
+    termRes,
+    classSizeRes,
+    classRankRes,
+    attendanceScoreRes,
+    disciplineAdjRes,
+    conductRes,
+  ] = await Promise.all([
+    // 期中/期末/平時 各佔比重（%），成績單科目表格的「35% 35% 30% 100%」那一列
+    memo(cache, `gr:${cls.academic_year}:${enrollment.term}`, () =>
+      supabaseAdmin
+        .from('grading_rules')
+        .select('midterm_weight, final_weight, daily_weight')
+        .eq('academic_year', cls.academic_year)
+        .eq('term', enrollment.term)
+        .maybeSingle()
+    ),
+    // 期中/期末/平時 個別鎖定狀態（sql/47 的 report_card_exam_type_locks()）
+    supabaseAdmin.rpc('report_card_exam_type_locks', { p_enrollment_id: enrollmentId }),
+    supabaseAdmin
+      .from('subject_weighted_scores')
+      .select('subject, midterm, final, daily, subject_weighted_score')
+      .eq('enrollment_id', enrollmentId),
+    // 比重=0（已停開/停用）的科目不顯示，並依比重高到低排序
+    memo(cache, `cur:${cls.academic_year}:${enrollment.term}:${cls.grade_level}`, () =>
+      supabaseAdmin
+        .from('curriculum')
+        .select('subject, weight')
+        .eq('academic_year', cls.academic_year)
+        .eq('term', enrollment.term)
+        .eq('grade_level', cls.grade_level)
+    ),
+    // 學業平均：student_examtype_totals 的 {type}_average（sql/45 對調公式後的加權平均）
+    supabaseAdmin
+      .from('student_examtype_totals')
+      .select('midterm_total, final_total, daily_total, midterm_average, final_average, daily_average')
+      .eq('enrollment_id', enrollmentId)
+      .maybeSingle(),
+    supabaseAdmin.from('student_total_scores').select('total_score').eq('enrollment_id', enrollmentId).maybeSingle(),
+    // 出席／懲獎記錄一定要用這個學期的日期範圍篩選（academic_terms 起訖日）
+    memo(cache, `term:${cls.academic_year}:${enrollment.term}`, () =>
+      supabaseAdmin
+        .from('academic_terms')
+        .select('term_start_date, term_end_date')
+        .eq('academic_year', cls.academic_year)
+        .eq('term', enrollment.term)
+        .maybeSingle()
+    ),
+    // 班級人數／排名要排除休學/轉學/退學等學生，見 sql/88
+    supabaseAdmin.rpc('report_card_class_size', { p_enrollment_id: enrollmentId }),
+    supabaseAdmin.rpc('report_card_class_rank', { p_enrollment_id: enrollmentId }),
+    // 出缺席分數：sql/48 的 attendance_score()，跟排名/總分用同一支函式
+    supabaseAdmin.rpc('attendance_score', { p_enrollment_id: enrollmentId }),
+    // 操行成績＝禮貌/衣著/服務/紀律的平均，再加減懲獎點數（3e）
+    supabaseAdmin.rpc('discipline_adjustment', { p_enrollment_id: enrollmentId }),
+    supabaseAdmin.from('conduct_scores').select('politeness, dress, service, discipline').eq('enrollment_id', enrollmentId).maybeSingle(),
+  ]);
+
+  const gradingRow = gradingRes.data;
   const stageWeights = gradingRow
     ? {
         midterm: Number(gradingRow.midterm_weight) * 100,
@@ -107,79 +183,52 @@ async function buildTermBlock(enrollmentId: string): Promise<TermBlock | null> {
       }
     : null;
 
-  // 期中/期末/平時 個別鎖定狀態（sql/47ranking_average_discipline_access_partial_report_card.sql
-  // 新增的 report_card_exam_type_locks()）。過去這裡只查「三項是否全部鎖定」的單一
-  // 布林值（ready），任何一項還沒鎖，整份成績單（含已經鎖定的部分）都會是空白——
-  // 這正是這次反映「期中/期末/平時沒有個人的列印，只有'全部'時能印」的根因。
-  // 改成分開查三項，已鎖定的部分正常顯示數字，還沒鎖定的部分維持空白，兩者互不影響。
-  const { data: locks } = await supabaseAdmin.rpc('report_card_exam_type_locks', { p_enrollment_id: enrollmentId });
+  const locks = locksRes.data;
   const lockRow = Array.isArray(locks) ? locks[0] : locks;
   const midLocked = !!lockRow?.mid_locked;
   const finLocked = !!lockRow?.fin_locked;
   const dayLocked = !!lockRow?.day_locked;
-  // fullyReady：三項都鎖定，只有這個狀態下「學業平均-總分」「全班排名」這類需要
-  // 三項合併才有意義的欄位才會顯示；ready（單一項有鎖定就算）則用來判斷這個學期
-  // 「還有沒有任何東西可以先印出來」。
+  // fullyReady：三項都鎖定，「學業平均-總分」「全班排名」才顯示；
+  // ready：任一項有鎖定就算這個學期有東西可以先印。
   const fullyReady = midLocked && finLocked && dayLocked;
   const ready = midLocked || finLocked || dayLocked;
 
-  const { data: subjectRows } = await supabaseAdmin
-    .from('subject_weighted_scores')
-    .select('subject, midterm, final, daily, subject_weighted_score')
-    .eq('enrollment_id', enrollmentId);
-
-  // 比重=0（已停開/停用）的科目，成績單不應該出現——subject_weighted_scores 本身沒有
-  // 排除，這裡另外查一次 curriculum 過濾掉，並依比重高到低排序（跟成績登錄頁、
-  // 班級成績總表的排序規則一致）。
-  const { data: curriculumRows } = await supabaseAdmin
-    .from('curriculum')
-    .select('subject, weight')
-    .eq('academic_year', cls.academic_year)
-    .eq('term', enrollment.term)
-    .eq('grade_level', cls.grade_level);
-  const weightBySubject = new Map((curriculumRows ?? []).map((r: any) => [r.subject, Number(r.weight)]));
-  // 【2026-08-17 修正】sql/48fix_attendance_score_formula.sql 已經把「全勤」／「出缺席」
-  // 改成跟其他科目一樣，正常走加權平均那條路徑（不再是額外加減的調整值，見該檔案
-  // 說明），這裡原本沿用 sql/46 時代「這個科目不能出現在清單裡，不然會重複計算」的
-  // 排除邏輯已經過時──sql/48 之後，這個科目本來就應該像其他科目一樣正常顯示在
-  // 成績單的科目列表跟「比重」欄位上（顯示出缺席%），不排除了。
+  const subjectRows = subjectRes.data;
+  const weightBySubject = new Map((curriculumRes.data ?? []).map((r: any) => [r.subject, Number(r.weight)]));
+  // sql/48 之後「全勤」／「出缺席」跟其他科目一樣正常顯示，不再排除。
   const visibleSubjects = (subjectRows ?? [])
     .filter((s: any) => (weightBySubject.get(s.subject) ?? 0) > 0)
     .sort((a: any, b: any) => (weightBySubject.get(b.subject) ?? 0) - (weightBySubject.get(a.subject) ?? 0));
 
-  // 學業平均：期中/期末/平時各自的「依科目比重加權平均」＝ student_examtype_totals
-  // 的 {type}_average 欄位（sql/45swap_total_and_average_formulas.sql 對調公式之後，
-  // _average 才是加權平均、_total 是直接加總）；總分那一欄則是 student_total_scores
-  // 的 total_score——兩者都已經是「乘上比重」的結果，不用在這裡重新加總一次。
-  // 【2026-08-17 修正】這裡原本只 select 了 _total 三個欄位，沒有把 _average 三個欄位
-  // 一起查出來，導致底下 academicAverage.midterm/final/daily 永遠讀不到值、成績單上
-  // 學業平均那一列一直是空白——這是「期中/期末/平時分數沒有顯示」反映事項的直接原因。
-  const { data: examtypeTotals } = await supabaseAdmin
-    .from('student_examtype_totals')
-    .select('midterm_total, final_total, daily_total, midterm_average, final_average, daily_average')
-    .eq('enrollment_id', enrollmentId)
-    .maybeSingle();
-  const { data: totalRow } = await supabaseAdmin
-    .from('student_total_scores')
-    .select('total_score')
-    .eq('enrollment_id', enrollmentId)
-    .maybeSingle();
+  const examtypeTotals = examtypeRes.data;
+  const totalRow = totalRes.data;
+  const termRow = termRes.data;
+  const classSize = classSizeRes.data ?? null;
+  const classRankValue = classRankRes.data;
+  const attendanceScoreRaw = attendanceScoreRes.data;
+  const attendanceScore = attendanceScoreRaw === null || attendanceScoreRaw === undefined ? null : Number(attendanceScoreRaw);
+  const disciplineAdj = disciplineAdjRes.data;
+  const conductRow = conductRes.data;
 
-  // 出席記錄／懲獎記錄：一定要用這個學期的日期範圍篩選（academic_terms 起訖日），
-  // 原本的寫法完全沒有篩日期／學期，會把這個學生一輩子的紀錄全部算進來。
-  const { data: termRow } = await supabaseAdmin
-    .from('academic_terms')
-    .select('term_start_date, term_end_date')
-    .eq('academic_year', cls.academic_year)
-    .eq('term', enrollment.term)
-    .maybeSingle();
-
-  const { data: studentRow } = await supabaseAdmin
-    .from('enrollments')
-    .select('student_no')
-    .eq('id', enrollmentId)
-    .single();
-  const studentNo = (studentRow as any)?.student_no;
+  // 出席／懲獎需要 termRow 的日期範圍，所以第二階段才查（兩個同時送出）。
+  const hasRange = !!(termRow?.term_start_date && termRow?.term_end_date && studentNo);
+  const [attRes, eventRes] = hasRange
+    ? await Promise.all([
+        supabaseAdmin
+          .from('attendance')
+          .select('status')
+          .eq('student_no', studentNo)
+          .gte('record_date', termRow!.term_start_date)
+          .lte('record_date', termRow!.term_end_date)
+          .neq('status', '出席'),
+        supabaseAdmin
+          .from('conduct_events')
+          .select('event_type')
+          .eq('student_no', studentNo)
+          .gte('event_date', termRow!.term_start_date)
+          .lte('event_date', termRow!.term_end_date),
+      ])
+    : [{ data: null }, { data: null }];
 
   const attendanceCounts: Record<(typeof ATTENDANCE_ITEMS)[number], number> = {
     曠課: 0,
@@ -188,18 +237,9 @@ async function buildTermBlock(enrollmentId: string): Promise<TermBlock | null> {
     事假: 0,
     公假: 0,
   };
-  if (termRow?.term_start_date && termRow?.term_end_date && studentNo) {
-    const { data: attRows } = await supabaseAdmin
-      .from('attendance')
-      .select('status')
-      .eq('student_no', studentNo)
-      .gte('record_date', termRow.term_start_date)
-      .lte('record_date', termRow.term_end_date)
-      .neq('status', '出席');
-    (attRows ?? []).forEach((r: any) => {
-      if (r.status in attendanceCounts) attendanceCounts[r.status as (typeof ATTENDANCE_ITEMS)[number]] += 1;
-    });
-  }
+  ((attRes.data as any[] | null) ?? []).forEach((r: any) => {
+    if (r.status in attendanceCounts) attendanceCounts[r.status as (typeof ATTENDANCE_ITEMS)[number]] += 1;
+  });
   const isPerfectAttendance = ATTENDANCE_ITEMS.every((k) => attendanceCounts[k] === 0);
 
   const disciplineCounts: Record<(typeof DISCIPLINE_ITEMS)[number], number> = {
@@ -210,50 +250,10 @@ async function buildTermBlock(enrollmentId: string): Promise<TermBlock | null> {
     小過: 0,
     大過: 0,
   };
-  if (termRow?.term_start_date && termRow?.term_end_date && studentNo) {
-    const { data: eventRows } = await supabaseAdmin
-      .from('conduct_events')
-      .select('event_type')
-      .eq('student_no', studentNo)
-      .gte('event_date', termRow.term_start_date)
-      .lte('event_date', termRow.term_end_date);
-    (eventRows ?? []).forEach((r: any) => {
-      if (r.event_type in disciplineCounts) disciplineCounts[r.event_type as (typeof DISCIPLINE_ITEMS)[number]] += 1;
-    });
-  }
+  ((eventRes.data as any[] | null) ?? []).forEach((r: any) => {
+    if (r.event_type in disciplineCounts) disciplineCounts[r.event_type as (typeof DISCIPLINE_ITEMS)[number]] += 1;
+  });
 
-  // 【本輪修正】反映事項「已休學的學生，成績單上還是看得到、班排名還算進去」：
-  // 原本這裡直接數 enrollments 筆數，會把休學/轉學/退學/畢業/肄業的學生也算
-  // 進班級人數（這個查詢用 supabaseAdmin，不受 RLS 隱藏名單限制）。改成呼叫
-  // report_card_class_size()，這個函式內部會排除這些學生，理由詳見
-  // sql/88fix_report_card_ranking_hidden_students.sql 的說明。
-  const { data: classSizeValue } = await supabaseAdmin.rpc('report_card_class_size', { p_enrollment_id: enrollmentId });
-  const classSize = classSizeValue ?? null;
-
-  const { data: classRankValue } = await supabaseAdmin.rpc('report_card_class_rank', { p_enrollment_id: enrollmentId });
-  // 出缺席分數：改用 sql/48fix_attendance_score_formula.sql 新增的 attendance_score()，
-  // 跟排名/總分實際採用的公式是同一支函式（該函式的結果會乘上科目比重3%後計入
-  // 期中/期末/平時，見該檔案說明），成績單上顯示的數字才會跟實際拿去算總分/排名的
-  // 數字一致。全勤（這學期完全沒有曠課/遲到/病假/事假/公假紀錄）才是100分；只要
-  // 有任何一筆紀錄，直接顯示扣分點數加總後的原始值（可以是很大的負數，不會有
-  // 「以100分為底再扣、最低0分」這種下限——那是先前版本的錯誤理解，100分只有
-  // 真正全勤的人才有）。
-  const { data: attendanceScoreRaw } = await supabaseAdmin.rpc('attendance_score', { p_enrollment_id: enrollmentId });
-  const attendanceScore = attendanceScoreRaw === null || attendanceScoreRaw === undefined ? null : Number(attendanceScoreRaw);
-
-  // 操行成績＝禮貌/衣著/服務/紀律的平均，再加減懲獎點數（3e）。
-  const { data: disciplineAdj } = await supabaseAdmin.rpc('discipline_adjustment', { p_enrollment_id: enrollmentId });
-
-  // 操行成績「禮貌／衣著／服務／紀律」：見 sql/44fix_report_card_and_ranking_performance.sql
-  // 新增的 conduct_scores 表（你確認要另外開發評分介面後新增，components/admin-tabs/ConductScoresTab.tsx
-  // 是導師/管理員輸入的地方）。「操行成績」本身＝這四個分項的平均，四個都沒填就是
-  // null（不是0）——用樣本驗證過這個平均公式：禮貌80/衣著70/服務60/紀律50 平均剛好
-  // 是樣本上顯示的65。
-  const { data: conductRow } = await supabaseAdmin
-    .from('conduct_scores')
-    .select('politeness, dress, service, discipline')
-    .eq('enrollment_id', enrollmentId)
-    .maybeSingle();
   const conductValues = [conductRow?.politeness, conductRow?.dress, conductRow?.service, conductRow?.discipline].filter(
     (v): v is number => v !== null && v !== undefined
   );
@@ -311,7 +311,7 @@ async function buildTermBlock(enrollmentId: string): Promise<TermBlock | null> {
 // ready 的判斷維持跟過去一樣：只有「本次要印的這個學期」三項都鎖定，才視為可以正式
 // 產出（另一個學期不論有沒有鎖定，都只是「還沒有資料/還沒鎖定」單純空白顯示，不會擋住
 // 這學期先印）。
-export async function getReportCardResult(enrollmentId: string): Promise<ReportCardResult> {
+export async function getReportCardResult(enrollmentId: string, cache?: ReportCardCache): Promise<ReportCardResult> {
   const { data: enrollment } = await supabaseAdmin
     .from('enrollments')
     .select('id, seat_no, term, student_no, class_id, students(student_no, name), classes(id, class_name, grade_level, academic_year, homeroom_teacher_id)')
@@ -331,17 +331,26 @@ export async function getReportCardResult(enrollmentId: string): Promise<ReportC
   // 正常顯示，還沒鎖定的部分維持空白——見 buildTermBlock 的說明），對應這次反映
   // 「'期中'、'期末'、'平時'沒有個人的列印，只有在'全部'時能印成績單」。
   // 三項都還沒有任何一項鎖定時，才真的沒有東西可以印，這時才擋下來並說明原因。
-  const { data: anyLocked } = await supabaseAdmin.rpc('report_card_any_locked', { p_enrollment_id: enrollmentId });
-  if (!anyLocked) {
+  // 「是否任一項已鎖定」「同學年另一個學期的學籍」「導師評語」「封面說明頁資料」
+  // 彼此沒有相依，同時送出；不可印時（沒有任何鎖定）直接丟掉其餘結果。
+  // 找同一個學生、同一個學年度的另一個學期學籍（可能還不存在——下學期還沒開始就是這樣）。
+  const [anyLockedRes, siblingRes, remarkRes, policy] = await Promise.all([
+    supabaseAdmin.rpc('report_card_any_locked', { p_enrollment_id: enrollmentId }),
+    supabaseAdmin
+      .from('enrollments')
+      .select('id, term, classes!inner(academic_year)')
+      .eq('student_no', studentNo)
+      .eq('classes.academic_year', cls.academic_year),
+    supabaseAdmin.from('student_remarks').select('comment').eq('enrollment_id', enrollmentId).maybeSingle(),
+    // 成績單「外頁」資料全部從資料庫現有設定抓，見 buildPolicySummary()
+    buildPolicySummary(cls.academic_year, enrollment.term, cls.grade_level, cache),
+  ]);
+  // 改成「只要期中/期末/平時至少有一項鎖定」就先讓成績單可以產出（已鎖定的部分
+  // 正常顯示，未鎖定的維持空白）；三項都沒鎖定才真的沒有東西可以印。
+  if (!anyLockedRes.data) {
     return { ready: false, studentNo, studentName, reason: '期中考／期末考／平時分尚未有任一項鎖定，目前沒有已完成的成績可以列印' };
   }
-
-  // 找同一個學生、同一個學年度的另一個學期學籍（可能還不存在——下學期還沒開始就是這樣）。
-  const { data: siblingEnrollments } = await supabaseAdmin
-    .from('enrollments')
-    .select('id, term, classes!inner(academic_year)')
-    .eq('student_no', studentNo)
-    .eq('classes.academic_year', cls.academic_year);
+  const siblingEnrollments = siblingRes.data;
 
   const enrollmentIdByTerm: Record<string, string> = {};
   (siblingEnrollments ?? []).forEach((r: any) => {
@@ -349,20 +358,14 @@ export async function getReportCardResult(enrollmentId: string): Promise<ReportC
   });
 
   const [springBlock, fallBlock] = await Promise.all(
-    TERMS.map((t) => (enrollmentIdByTerm[t] ? buildTermBlock(enrollmentIdByTerm[t]) : Promise.resolve(null)))
+    TERMS.map((t) => (enrollmentIdByTerm[t] ? buildTermBlock(enrollmentIdByTerm[t], cache) : Promise.resolve(null)))
   );
   const termBlocks: Record<(typeof TERMS)[number], TermBlock | null> = {
     上學期: springBlock,
     下學期: fallBlock,
   };
 
-  const { data: remarkRow } = await supabaseAdmin.from('student_remarks').select('comment').eq('enrollment_id', enrollmentId).maybeSingle();
-
-  // 成績單「外頁」（封面說明頁）：操行等第標準、獎懲加扣分、學業成績佔比、出缺席
-  // 加扣分，這幾組數字全部從資料庫現有設定抓，不是寫死的文字——之後在【整體佔比與
-  // 加扣分規則】【科目與比重設定】頁調整這些數字，成績單封面會自動跟著變，不用
-  // 每次改了都要另外找人改成績單樣板。見 buildPolicySummary() 的說明。
-  const policy = await buildPolicySummary(cls.academic_year, enrollment.term, cls.grade_level);
+  const remarkRow = remarkRes.data;
 
   return {
     ready: true,
@@ -389,29 +392,35 @@ export async function getReportCardResult(enrollmentId: string): Promise<ReportC
 // （grading_rules）、出缺席比重與扣分點數（curriculum 的「全勤／出缺席」科目 +
 // conduct_point_defaults）。任何一組資料庫裡查不到時，對應欄位維持 null，封面頁
 // 那一行就不印出來，不會印出「undefined」或錯誤的假數字。
-async function buildPolicySummary(academicYear: number, term: string, gradeLevel: string) {
-  const { data: conductRows } = await supabaseAdmin.from('conduct_point_defaults').select('item, points');
+async function buildPolicySummary(academicYear: number, term: string, gradeLevel: string, cache?: ReportCardCache) {
+  const [conductRes, gradingRes, attCurRes] = await Promise.all([
+    memo(cache, 'cpd', () => supabaseAdmin.from('conduct_point_defaults').select('item, points')),
+    memo(cache, `gr:${academicYear}:${term}`, () =>
+      supabaseAdmin
+        .from('grading_rules')
+        .select('midterm_weight, final_weight, daily_weight')
+        .eq('academic_year', academicYear)
+        .eq('term', term)
+        .maybeSingle()
+    ),
+    memo(cache, `attcur:${academicYear}:${term}:${gradeLevel}`, () =>
+      supabaseAdmin
+        .from('curriculum')
+        .select('subject, weight')
+        .eq('academic_year', academicYear)
+        .eq('term', term)
+        .eq('grade_level', gradeLevel)
+        .in('subject', ['全勤', '出缺席'])
+        .gt('weight', 0)
+        .order('subject', { ascending: false }) // 「出缺席」優先於「全勤」，跟 sql/48 的防呆邏輯一致
+        .limit(1)
+        .maybeSingle()
+    ),
+  ]);
   const conductMap: Record<string, number> = {};
-  (conductRows ?? []).forEach((r: any) => (conductMap[r.item] = Number(r.points)));
-
-  const { data: gradingRow } = await supabaseAdmin
-    .from('grading_rules')
-    .select('midterm_weight, final_weight, daily_weight')
-    .eq('academic_year', academicYear)
-    .eq('term', term)
-    .maybeSingle();
-
-  const { data: attendanceCurriculum } = await supabaseAdmin
-    .from('curriculum')
-    .select('subject, weight')
-    .eq('academic_year', academicYear)
-    .eq('term', term)
-    .eq('grade_level', gradeLevel)
-    .in('subject', ['全勤', '出缺席'])
-    .gt('weight', 0)
-    .order('subject', { ascending: false }) // 「出缺席」優先於「全勤」，跟 sql/48 的防呆邏輯一致
-    .limit(1)
-    .maybeSingle();
+  (conductRes.data ?? []).forEach((r: any) => (conductMap[r.item] = Number(r.points)));
+  const gradingRow = gradingRes.data;
+  const attendanceCurriculum = attCurRes.data;
   const attendanceWeight = attendanceCurriculum ? Number(attendanceCurriculum.weight) : null;
 
   // 每一項換算成「最終影響總分的百分比」＝原始分數 × 出缺席比重，跟成績單「學業
