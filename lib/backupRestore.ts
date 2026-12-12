@@ -3,11 +3,17 @@ import { SupabaseClient } from '@supabase/supabase-js';
 // 依「先建立/父層 → 後建立/子層」順序排列：還原時會反過來、先刪子層再刪父層再插入，
 // 這樣才不會因為外鍵關聯（例如 enrollments 需要先有 classes/students）而失敗。
 //
-// 刻意不包含 app_users、portal_accounts、account_audit_log：
-// - app_users / portal_accounts 是跟 Supabase Auth 的登入帳號（auth.users）綁在一起的，
-//   如果連這個也整批覆蓋，備份之後、還原之前新增/停用過的帳號會對不起來，很可能造成沒有人能登入。
-//   帳號本身的救援請改用「帳號管理」頁個別處理。
-// - account_audit_log 是異動紀錄，還原資料不應該倒退或抹掉這份稽核軌跡。
+// 【2026-12 調整】原本這份清單同時決定「備份哪些表」和「還原哪些表」，所以 app_users、
+// portal_accounts、各種稽核紀錄只好整個排除（還原是「先清空再寫回」，會讓帳號對不起來、
+// 稽核軌跡倒退），結果這些表連備份都沒有。現在拆成兩份：
+// - RESTORE_TABLES：備份、而且還原時會清空後寫回（原本那一份，加上補齊的業務資料表）
+// - BACKUP_ONLY_TABLES：只備份、還原時完全不碰（帳號表、稽核紀錄、流水帳）
+// - BACKUP_TABLES = 兩者合併，備份與下載用這份。
+// 完全不備份的表：backups（備份本身，會自己包自己）、rate_limits／acting_sessions（短暫性資料）。
+//
+// 帳號相關（app_users / portal_accounts）是跟 Supabase Auth 的登入帳號（auth.users）綁在一起的，
+// 還原時整批覆蓋會讓備份之後新增/停用過的帳號對不起來，很可能造成沒有人能登入，
+// 所以只備份留底、不還原；帳號本身的救援請改用「帳號管理」頁個別處理。
 //
 // 部分資料表來自選擇性執行過的 SQL（registration.sql / promotion.sql 等），
 // 如果專案沒有執行那些檔案、資料表不存在，備份/還原時會自動略過該表，不會讓整個流程失敗。
@@ -18,7 +24,7 @@ import { SupabaseClient } from '@supabase/supabase-js';
 // 不能拿一份備份去「搬到另一個全新的 Supabase 專案」重建——那邊的 app_users id 會對不起來，
 // 插入這兩張表時會直接失敗。要整個搬家到新專案，請改用「開發人員區」的整批 Excel
 // 下載/上傳，或直接請開發人員協助搬移 auth.users／app_users。
-export const BACKUP_TABLES = [
+export const RESTORE_TABLES = [
   'teachers',
   'students',
   'classes',
@@ -89,7 +95,58 @@ export const BACKUP_TABLES = [
   'clock_employee_map',
   'clock_records',
   'clock_day_overrides',
+  // 【2026-12 補齊】對照資料庫實際資料表後，原本漏掉的業務資料（依外鍵：父層在前）
+  'student_photos',
+  'class_seat_charts',
+  'game_profiles',
+  'rollbook_cover_layout',
+  'homeroom_attendance_assist_settings',
+  'report_card_xlsx_template',
+  'attendance_roll_call_savers', // 點名存檔紀錄（sql/169）：每一節誰按過儲存
+  'attendance_correction_batches',
+  'attendance_correction_items',
+  'score_correction_batches',
+  'score_correction_items',
+  'student_status_requests',
+  'student_leave_requests',
+  'portal_registration_requests',
+  'proxy_delegations',
+  'club_proxy_log',
+  'exam_sessions',
+  'exam_rooms',
+  'exam_room_classes',
+  'exam_room_seats',
+  'exam_seat_students',
+  'exam_class_roster_status',
+  'comp_events',
+  'comp_groups',
+  'comp_items',
+  'comp_registrations',
+  'comp_entries',
+  'comp_scores',
+  'comp_results',
+  'comp_votes',
+  'comp_notices',
+  'comp_staff',
+  'comp_organizers',
 ] as const;
+
+// 只備份、不還原（理由見檔案開頭）。
+export const BACKUP_ONLY_TABLES = [
+  'app_users',
+  'portal_accounts',
+  'account_audit_log',
+  'attendance_audit_log', // 出缺席異動稽核（量最大，約 6 萬多列）
+  'change_audit_log',
+  'score_audit_log',
+  'clock_import_log', // 打卡匯入流水帳
+  'email_outbox',
+  'feature_usage',
+  'system_health_log',
+  'class_schedule_bak_20261103', // 2026-11-03 課表手動備份副本
+] as const;
+
+export const BACKUP_TABLES: readonly string[] = [...RESTORE_TABLES, ...BACKUP_ONLY_TABLES];
 
 // 大部分資料表拿 id（uuid）當「符合全部列」的比對欄位；少數是複合主鍵或文字主鍵，這裡特別列出。
 // 這個欄位一定要是 not null，才能用 `.not(column, 'is', null)` 撈到/刪到全部列。
@@ -98,6 +155,13 @@ const MATCH_ALL_COLUMN: Record<string, string> = {
   conduct_point_defaults: 'item',
   clock_employee_map: 'device_code', // 主鍵是打卡機代碼（int），沒有 id 欄
   clock_holidays: 'holiday_date', // 主鍵是日期，沒有 id 欄
+  attendance_roll_call_savers: 'class_id', // 複合主鍵（class_id,record_date,period_no,teacher_id）
+  class_seat_charts: 'class_id',
+  game_profiles: 'teacher_id',
+  student_photos: 'student_no',
+  exam_seat_students: 'exam_room_seat_id',
+  comp_organizers: 'event_id', // 複合主鍵（event_id,user_id）
+  comp_results: 'item_id', // 複合主鍵（item_id,registration_id）
 };
 
 function matchAllColumn(table: string) {
@@ -157,6 +221,7 @@ export const ATTENDANCE_EXCEPTIONS_ONLY = true;
 /** 這張表要用哪個唯一鍵 upsert（還原時資料庫觸發器可能已經先自動建立了同一列） */
 const RESTORE_UPSERT_KEY: Record<string, string> = {
   attendance_roll_calls: 'class_id,record_date,period_no',
+  attendance_roll_call_savers: 'class_id,record_date,period_no,teacher_id',
 };
 
 export function backupQuery(admin: SupabaseClient, table: string) {
@@ -314,7 +379,7 @@ export async function restoreBackup(
   const skippedTables: string[] = [];
   const errors: string[] = [];
 
-  const tablesWithData = BACKUP_TABLES.filter((t) => Array.isArray(snapshot[t]));
+  const tablesWithData = RESTORE_TABLES.filter((t) => Array.isArray(snapshot[t]));
 
   // 先刪：反過來，子層先刪
   for (const table of [...tablesWithData].reverse()) {
@@ -347,7 +412,7 @@ export async function restoreBackup(
     if (tableOk) restoredTables.push(table);
   }
 
-  BACKUP_TABLES.forEach((t) => {
+  RESTORE_TABLES.forEach((t) => {
     if (!tablesWithData.includes(t)) skippedTables.push(t);
   });
 
