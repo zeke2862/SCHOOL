@@ -29,7 +29,7 @@ const nextConfig = {
   // 「Cannot load the standard font "Helvetica"」而回 500（本機因為 node_modules 完整所以測不出來）。
   // 這裡明確指定要把 pdfkit 的檔案包進所有產生 PDF 的 API。
   outputFileTracingIncludes: {
-    '/api/reports/**/*': ['./node_modules/pdfkit/js/**/*'],
+    '/api/reports/**/*': ['./node_modules/pdfkit/js/**/*', './public/images/**/*', './public/fonts/*.ttf'],
   },
 
   // 型別錯誤與 ESLint 問題會讓建置失敗，避免有問題的版本被部署上線

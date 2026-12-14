@@ -2,6 +2,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
 import { ReportCardData, ReportCardStyleConfig, TermBlock, DEFAULT_REPORT_CARD_STYLE } from '@/lib/ReportCardDocument';
 import path from 'path';
+import fs from 'fs';
 
 const SCHOOL_NAME = '泰國清萊雲南會館附屬華雲學校'; // 依實際校名調整
 
@@ -11,9 +12,19 @@ const SCHOOL_NAME = '泰國清萊雲南會館附屬華雲學校'; // 依實際�
 // API Route 用（因為要用 supabaseAdmin 的服務金鑰，本來就不能被瀏覽器端引用），
 // 不會被打包進瀏覽器的程式碼。管理員如果之後在【成績單樣式設定】頁自己上傳了
 // 圖片，會優先使用管理員上傳的，這裡的內建預設值只在管理員還沒上傳時當底。
+// 圖片直接讀成內嵌資料（data URI）再交給 react-pdf：react-pdf 4 會把 Windows 的「C:\...」
+// 路徑當成網址去抓，結果本機印出來沒有校徽/照片（而且不會報錯）；內嵌資料在哪個環境都一樣。
+// 每次呼叫重新讀檔，換圖之後不會拿到舊的。
+function dataUri(file: string, mime: string): string {
+  try {
+    return `data:${mime};base64,${fs.readFileSync(path.join(process.cwd(), 'public', 'images', file)).toString('base64')}`;
+  } catch (err) {
+    console.error(`[reportCard] 讀取內建圖片失敗：${file}`, err);
+    return '';
+  }
+}
 function defaultImagePaths() {
-  const dir = path.join(process.cwd(), 'public', 'images');
-  return { logoUrl: path.join(dir, 'school-logo.png'), campusPhotoUrl: path.join(dir, 'campus-photo.jpg') };
+  return { logoUrl: dataUri('school-logo.png', 'image/png'), campusPhotoUrl: dataUri('campus-photo.jpg', 'image/jpeg') };
 }
 
 // 目前生效中的成績單樣式設定（顏色/字級/邊框/文字標籤，不含資料綁定，見
