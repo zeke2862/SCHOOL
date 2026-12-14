@@ -528,6 +528,10 @@ const POLICY_SECTION_SPACING = 4;
 // 封面頁校徽尺寸：跟「操行成績標準」標題+5行文字的實際渲染高度對齊（用
 // pdftoppm 實測量過，約98pt），見下面校徽 View 的說明。
 const SCHOOL_LOGO_SIZE = 98;
+// 外頁三欄共用的版面高度、照片高度與欄位樣式
+const COVER_BAND_HEIGHT = 450;
+const COVER_PHOTO_HEIGHT = 190;
+const coverColumn = { width: '33.333%', paddingHorizontal: 18, justifyContent: 'space-between' } as const;
 function fitRemarkFontSize(text: string): number {
   const len = text.length;
   if (len <= 60 * REMARK_WIDTH_RATIO) return 11;
@@ -1219,7 +1223,9 @@ function CoverPage({
   const photoSrc = layout.campusPhotoUrl;
 
   return (
-    <Page size="A4" orientation="landscape" style={{ padding: 20, fontFamily: 'NotoSansTC', fontSize: 9 }}>
+    <Page size="A4" orientation="landscape" style={{ paddingVertical: 20, justifyContent: 'center', fontFamily: 'NotoSansTC', fontSize: 9 }}>
+      {/* 三欄等寬＝紙張寬度的 1/3，對齊實際摺線，每欄內容才會在自己的折頁正中間。
+          高度固定為 COVER_BAND_HEIGHT 並上下置中，三欄的頂端與底端互相對齊。 */}
       {/* 【2026-08-23 修正】原本是三個橫向色塊（18%/46%/36% 高），每個色塊裡面又
           各自切三欄，但三欄的寬度比例三個橫向色塊還兜不起來（第一個色塊是
           1:1.6:0.6，另外兩個是1:1.6:1），沒有一個是「三等分」。改成外頁就是三個
@@ -1236,28 +1242,28 @@ function CoverPage({
           （約放大20~50%，依原本字級大小分別微調，優先保留原本的相對層級關係——
           標題還是最大、內文列表次之），並用這次同一份 pdftoppm 渲染流程確認在
           三個區塊各自的高度（18%／46%／36%）裡都還放得下、沒有溢出。 */}
-      <View style={{ flexDirection: 'row', flex: 1 }}>
+      <View style={{ flexDirection: 'row', height: COVER_BAND_HEIGHT }}>
         {/* 左折頁：標題 → 校園照片 → 班級/姓名/座號/學號 */}
-        <View style={{ flex: 1, paddingRight: 10 }}>
-          <View style={{ height: '18%', alignItems: 'center' }}>
+        <View style={coverColumn}>
+          <View style={{ alignItems: 'center' }}>
             <Text style={{ fontSize: 12, marginBottom: 3, fontFamily: 'NotoSansThai', textAlign: 'center' }}>หนังสือแจ้งผลการเรียน</Text>
             <Text style={{ fontSize: 23, fontWeight: 700, textAlign: 'center' }}>學生成績通知書</Text>
           </View>
-          <View style={{ height: '46%', alignItems: 'center' }}>
+          <View style={{ alignItems: 'center' }}>
             {/* 【本輪修正】反映事項「敦品勵學　崇德養志請放到照片上方」：原本這行字
                 排在照片下面，改成先放這行字、照片放下面，其餘（照片本身、色塊佔位）
                 完全不動，只是調換兩者的上下順序。 */}
             <Text style={{ fontSize: 15, fontWeight: 700, textAlign: 'center', marginBottom: 4 }}>敦品勵學　崇德養志</Text>
             {photoSrc ? (
-              <Image src={photoSrc} style={{ width: '100%', height: '82%', objectFit: 'cover' }} />
+              <Image src={photoSrc} style={{ width: '100%', height: COVER_PHOTO_HEIGHT, objectFit: 'cover' }} />
             ) : (
-              <View style={{ width: '100%', height: '82%', backgroundColor: '#BFD7EA', alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ width: '100%', height: COVER_PHOTO_HEIGHT, backgroundColor: '#BFD7EA', alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ fontSize: 7, color: '#556' }}>（校園照片）</Text>
               </View>
             )}
           </View>
-          <View style={{ height: '36%', alignItems: 'center' }}>
-            <Text style={{ fontSize: 13, lineHeight: 2.4, textAlign: 'center' }}>
+          <View style={{ alignItems: 'center' }}>
+            <Text style={{ fontSize: 13, lineHeight: 2.4, textAlign: 'center', marginBottom: -11 }}>
               班級：　{data.gradeLevel}{data.className}{'\n'}
               姓名：　{data.studentName}{'\n'}
               座號：　{String(data.seatNo).padStart(2, '0')}{'\n'}
@@ -1280,8 +1286,8 @@ function CoverPage({
                (marginBottom) 4／4／2／2 同樣不一致——四段統一改用
                POLICY_SECTION_HEADER_FONT_SIZE／POLICY_SECTION_BODY_FONT_SIZE／
                POLICY_SECTION_SPACING 三個共用常數，確保四段字級、間距完全一致。 */}
-        <View style={{ flex: 1, paddingHorizontal: 10 }}>
-          <View style={{ height: '25%', alignItems: 'center', justifyContent: 'center' }}>
+        <View style={coverColumn}>
+          <View style={{ alignItems: 'center' }}>
             <Text style={{ fontSize: POLICY_SECTION_HEADER_FONT_SIZE, fontWeight: 700, marginBottom: POLICY_SECTION_SPACING, textAlign: 'center' }}>
               操行成績標準：
             </Text>
@@ -1293,7 +1299,7 @@ function CoverPage({
               不滿60分者為丁等（不及格）
             </Text>
           </View>
-          <View style={{ height: '39%', alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ alignItems: 'center' }}>
             <Text style={{ fontSize: POLICY_SECTION_HEADER_FONT_SIZE, fontWeight: 700, marginBottom: POLICY_SECTION_SPACING, textAlign: 'center' }}>
               出缺席加分及扣分{p.attendanceWeightPercent !== null ? `（佔學業成績比重 ${fmtPct(p.attendanceWeightPercent)}）` : ''}：
             </Text>
@@ -1301,7 +1307,7 @@ function CoverPage({
               {p.attendance.map((a) => `${a.name}\u3000${fmtScore(a.rawScore)} 分\u3000${fmtImpact(a.percentOfTotal)}`).join('\n')}
             </Text>
           </View>
-          <View style={{ height: '18%', alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ alignItems: 'center' }}>
             <Text style={{ fontSize: POLICY_SECTION_HEADER_FONT_SIZE, fontWeight: 700, marginBottom: POLICY_SECTION_SPACING, textAlign: 'center' }}>
               學業成績計算方式：
             </Text>
@@ -1311,7 +1317,7 @@ function CoverPage({
               平時分 {fmtPct(p.academicWeights.daily)}
             </Text>
           </View>
-          <View style={{ height: '18%', alignItems: 'center', justifyContent: 'center' }}>
+          <View style={{ alignItems: 'center' }}>
             <Text style={{ fontSize: POLICY_SECTION_HEADER_FONT_SIZE, fontWeight: 700, marginBottom: POLICY_SECTION_SPACING, textAlign: 'center' }}>
               特殊表現計算方式：
             </Text>
@@ -1335,14 +1341,14 @@ function CoverPage({
         </View>
 
         {/* 右折頁：校徽 → 泰文/中文校名 → （留白） */}
-        <View style={{ flex: 1, paddingLeft: 10 }}>
+        <View style={coverColumn}>
           {/* 【2026-09-04 修正】反映事項「校徽放大到【不滿60分者為丁等(不及格)】的
               高度」：原本校徽固定 60×60pt，比中折頁「操行成績標準」那五行文字
               （含標題）矮很多。實際用 pdftoppm 渲染量測過「操行成績標準：」標題
               第一行頂端到最後一行「不滿60分者為丁等（不及格）」底部的高度，
               換算成 pt 大約 98pt，這裡校徽（含沒有圖檔時的色塊佔位）改成
               SCHOOL_LOGO_SIZE（98×98pt）跟這個高度對齊，不再是原本的 60×60。 */}
-          <View style={{ height: '18%', alignItems: 'center', justifyContent: 'flex-start' }}>
+          <View style={{ alignItems: 'center' }}>
             {logoSrc ? (
               <Image src={logoSrc} style={{ width: SCHOOL_LOGO_SIZE, height: SCHOOL_LOGO_SIZE }} />
             ) : (
@@ -1370,21 +1376,17 @@ function CoverPage({
               17/12/12，中文 17 → 20）。放大後的字級用同一份 pdftoppm 渲染流程
               實測過，最長的一行（สมาคมยูนนาน จังหวัดเชียงราย）在這個欄寬底下
               仍然是一行，沒有被截斷或換行。 */}
-          <View style={{ height: '55%', alignItems: 'center', justifyContent: 'flex-start' }}>
-            <View style={{ height: 16 }} />
+          <View style={{ alignItems: 'center' }}>
             <Text style={{ fontSize: 17, fontWeight: 700, textAlign: 'center', fontFamily: 'NotoSansThai' }}>โรงเรียนหัวหยุน</Text>
             <Text style={{ fontSize: 12, textAlign: 'center', marginBottom: 2, fontFamily: 'NotoSansThai' }}>โดย</Text>
             <Text style={{ fontSize: 12, textAlign: 'center', marginBottom: 8, fontFamily: 'NotoSansThai' }}>สมาคมยูนนาน จังหวัดเชียงราย</Text>
             <Text style={{ fontSize: 20, fontWeight: 700, textAlign: 'center' }}>清萊雲南會館附屬</Text>
             <Text style={{ fontSize: 20, fontWeight: 700, textAlign: 'center' }}>華雲學校</Text>
           </View>
-          <View style={{ height: '27%' }} />
+          <Text style={{ fontSize: 8, color: '#666', textAlign: 'center' }}>{formatPrintDate(data.printedAt)}</Text>
         </View>
       </View>
 
-      <View style={{ position: 'absolute', bottom: 20, right: 26 }}>
-        <Text style={{ fontSize: 8, color: '#666' }}>{formatPrintDate(data.printedAt)}</Text>
-      </View>
       {data.sample && <SampleMark />}
     </Page>
   );
