@@ -63,6 +63,12 @@ export type ClockOverride = {
 
 export type ClockHoliday = { holiday_date: string; name: string };
 
+/** 某位老師某一天已核准的請假（clock_leaves；同一天多節合併成一筆） */
+export type ClockLeave = { teacher_id: string; day: string; leave_type: string; periods: number };
+
+/** 公假／公出算「公出」，其他假別算「請假」 */
+const OFFICIAL_LEAVE_TYPES = ['公假', '公出'];
+
 /** 特殊時段設定（clock_special_periods）。exam_week 沒有日期，由成績收件時段推算；term_start 沒有日期，取學年學期的開學日（當天）。 */
 export type ClockSpecialPeriod = {
   id: string;
@@ -332,13 +338,24 @@ export function shiftLabel(s: ClockShift): string {
  * 判定某人某一天的出勤狀態。
  * records 只需傳「這個人這一天」的未作廢紀錄；shifts 傳「這個人掛的班別」。
  * today / nowMinutes 用來避免把「還沒到的日子／今天還沒下班」誤判成缺勤。
+ * leave：上班日有核准的請假且當天沒打卡 → 請假／公出；有打卡 → 照打卡判定，備註加註假別。
+ * 人工更正與放假日優先於請假。
  */
-export function summarizeDay(p: {
+export function summarizeDay(p: Parameters<typeof judgeDay>[0]): DaySummary {
+  const day = judgeDay(p);
+  const { leave, override, holiday } = p;
+  if (!leave || override || holiday || !day.shift || day.status === '請假' || day.status === '公出') return day;
+  const text = `請假：${leave.leave_type} ${leave.periods} 節`;
+  return { ...day, note: day.note ? `${day.note}；${text}` : text };
+}
+
+function judgeDay(p: {
   date: string;
   records: ClockRecord[];
   shifts: ClockShift[];
   override?: ClockOverride | null;
   holiday?: ClockHoliday | null;
+  leave?: ClockLeave | null;
   today: string;
   nowMinutes: number;
   /** 隔天的未作廢打卡（寬鬆規則 2 用：前一天漏打下班卡時，看隔天上班前有沒有打卡） */
@@ -346,7 +363,7 @@ export function summarizeDay(p: {
   /** 彈性打卡人員（見 ClockEmployee.flexible_punch） */
   flexible?: boolean;
 }): DaySummary {
-  const { date, records, shifts, override, holiday, today, nowMinutes, nextDayRecords = [], flexible = false } = p;
+  const { date, records, shifts, override, holiday, leave, today, nowMinutes, nextDayRecords = [], flexible = false } = p;
   const weekday = isoWeekday(date);
   const activeShifts = shifts.filter((s) => s.active);
   let shift = activeShifts.find((s) => s.work_days.includes(weekday)) ?? null;
@@ -449,6 +466,15 @@ export function summarizeDay(p: {
   const isFuture = date > today;
   const isToday = date === today;
   const dayOver = date < today || (isToday && nowMinutes > end + shift.window_after_min);
+
+  // 有核准的請假、當天沒打卡
+  if (leave && dayPunches.length === 0) {
+    const official = leave.leave_type.split('、').every((t) => OFFICIAL_LEAVE_TYPES.includes(t));
+    base.status = official ? '公出' : '請假';
+    base.expected = official;
+    base.note = `${leave.leave_type} ${leave.periods} 節（請假紀錄）`;
+    return base;
+  }
 
   if (isFuture) {
     base.expected = false;

@@ -7,6 +7,7 @@ import { hasDepartment } from '@/lib/departments';
 import {
   ClockEmployee,
   ClockHoliday,
+  ClockLeave,
   ClockOverride,
   ClockRecord,
   ClockShift,
@@ -42,6 +43,7 @@ export default function MyStaffClockPage() {
   const [termKey, setTermKey] = useState('');
   const [yearKey, setYearKey] = useState('');
   const [periods, setPeriods] = useState<EffectivePeriod[]>([]);
+  const [leaves, setLeaves] = useState<ClockLeave[]>([]);
   const years = useMemo(() => termsToYears(terms), [terms]);
   const [records, setRecords] = useState<ClockRecord[]>([]);
   const [overrides, setOverrides] = useState<ClockOverride[]>([]);
@@ -107,6 +109,7 @@ export default function MyStaffClockPage() {
         setOverrides(range.overrides);
         setHolidays(hol.holidays);
         setPeriods(hol.periods);
+        setLeaves(hol.leaves);
       } catch (e: any) {
         if (alive) setError(e.message ?? String(e));
       }
@@ -126,8 +129,9 @@ export default function MyStaffClockPage() {
       overrides,
       holidays: new Map(holidays.map((h) => [h.holiday_date, h])),
       periods,
+      leaves,
     });
-  }, [selected, dates, shifts, records, overrides, holidays, periods]);
+  }, [selected, dates, shifts, records, overrides, holidays, periods, leaves]);
   const stats = useMemo(() => summarizeRange(days), [days]);
   const myShifts = selected ? (selected.shift_ids.map((id) => shifts.find((s) => s.id === id)).filter(Boolean) as ClockShift[]) : [];
   const lastLabel = lastDataAt ? new Date(lastDataAt).toLocaleString('zh-TW', { timeZone: 'Asia/Bangkok', hour12: false }) : null;

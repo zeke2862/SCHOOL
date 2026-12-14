@@ -14,11 +14,38 @@ import { evaluateHealth, DEFAULT_LIMITS } from '../../lib/healthEval.ts';
 import { shouldBlockForMfa, mfaFromSession } from '../../lib/mfaGate.ts';
 import { validateNewPassword, generateOneTimePassword, isWeakPassword, MIN_PASSWORD_LENGTH } from '../../lib/weakPasswords.ts';
 import { cached, invalidateCache } from '../../lib/queryCacheCore.ts';
+import { summarizeDay } from '../../lib/staffClock.ts';
 import { departmentForGrade, SPECIFIC_GRADE_LEVELS, ATTENDANCE_CODE_MAP } from '../../lib/gradeMapping.ts';
 
 let n = 0;
 const tests = [];
 const t = (name, fn) => tests.push([name, fn]);
+
+const clockShift = { id: 's', name: '晚班', start_time: '17:00:00', end_time: '20:30:00', late_grace_min: 0, early_grace_min: 0, work_days: [1, 2, 3, 4, 5], window_before_min: 60, window_after_min: 60, active: true, sort_order: 0 };
+const clockDay = (extra = {}, times = []) =>
+  summarizeDay({ date: '2026-11-16', records: times.map((x) => ({ punched_at: `2026-11-16T${x}:00+07:00` })), shifts: [clockShift], today: '2026-12-14', nowMinutes: 600, leave: { teacher_id: 't', day: '2026-11-16', leave_type: '喪假', periods: 2 }, ...extra });
+t('打卡：有請假、沒打卡 → 請假，不算缺勤也不列應到', () => {
+  const d = clockDay();
+  assert.equal(d.status, '請假');
+  assert.equal(d.expected, false);
+  assert.match(d.note, /喪假 2 節/);
+  assert.equal(clockDay({ leave: null }).status, '缺勤');
+});
+t('打卡：公假沒打卡 → 公出；事假混公假算請假', () => {
+  const leave = (leave_type) => ({ leave: { teacher_id: 't', day: '2026-11-16', leave_type, periods: 1 } });
+  assert.equal(clockDay(leave('公假')).status, '公出');
+  assert.equal(clockDay(leave('事假、公假')).status, '請假');
+});
+t('打卡：有請假但有打卡 → 照打卡判定並加註假別', () => {
+  const d = clockDay({}, ['18:10', '20:34']);
+  assert.equal(d.status, '遲到');
+  assert.match(d.note, /遲到 70 分；請假：喪假 2 節/);
+});
+t('打卡：放假日、人工更正優先於請假；未來的請假先顯示', () => {
+  assert.equal(clockDay({ holiday: { holiday_date: '2026-11-16', name: '假' } }).status, '休假');
+  assert.equal(clockDay({ override: { status: '公出', note: null } }).status, '公出');
+  assert.equal(clockDay({ today: '2026-11-01' }).status, '請假');
+});
 
 t('學號比較：純數字依數值（762 排在 1003 前面）', () => {
   assert.ok(compareStudentNo('762', '1003') < 0);

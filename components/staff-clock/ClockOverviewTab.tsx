@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import {
   ClockEmployee,
   ClockHoliday,
+  ClockLeave,
   ClockOverride,
   ClockRecord,
   ClockShift,
@@ -41,6 +42,7 @@ export default function ClockOverviewTab({ employees, teacherNames, shifts }: Pr
   const [overrides, setOverrides] = useState<ClockOverride[]>([]);
   const [holidays, setHolidays] = useState<ClockHoliday[]>([]);
   const [periods, setPeriods] = useState<EffectivePeriod[]>([]);
+  const [leaves, setLeaves] = useState<ClockLeave[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openCode, setOpenCode] = useState<number | null>(null);
@@ -85,6 +87,7 @@ export default function ClockOverviewTab({ employees, teacherNames, shifts }: Pr
         setOverrides(r.overrides);
         setHolidays(cal.holidays);
         setPeriods(cal.periods);
+        setLeaves(cal.leaves);
       } catch (e: any) {
         if (alive) setError(e.message ?? String(e));
       } finally {
@@ -122,6 +125,7 @@ export default function ClockOverviewTab({ employees, teacherNames, shifts }: Pr
           overrides: ovBy.get(emp.device_code) ?? [],
           holidays: hol,
           periods,
+          leaves,
         });
         return {
           emp,
@@ -130,7 +134,7 @@ export default function ClockOverviewTab({ employees, teacherNames, shifts }: Pr
           stats: summarizeRange(days),
         };
       });
-  }, [employees, shifts, records, overrides, holidays, periods, range.dates, showInactive, teacherNames]);
+  }, [employees, shifts, records, overrides, holidays, periods, leaves, range.dates, showInactive, teacherNames]);
 
   function pickCell(e: React.MouseEvent, code: number, label: string, n: number) {
     if (n <= 0) return; // 沒有紀錄時維持原本「點整列展開」

@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabaseClient';
 import {
   ClockEmployee,
   ClockHoliday,
+  ClockLeave,
   ClockOverride,
   ClockRecord,
   ClockShift,
@@ -50,6 +51,11 @@ export async function loadAutoHolidays(from: string, to: string): Promise<ClockH
     holiday_date: r.day,
     name: `自動判定放假（${r.scheduled} 人只有 ${r.punched} 人打卡）`,
   }));
+}
+
+/** 已核准的請假（sql/173；函式還沒建立時回傳空的，不影響其他功能） */
+export async function loadClockLeaves(from: string, to: string): Promise<ClockLeave[]> {
+  return fetchAll<ClockLeave>((a, b) => supabase.rpc('clock_leaves', { p_from: from, p_to: to }).range(a, b)).catch(() => []);
 }
 
 export async function loadSpecialPeriods(): Promise<ClockSpecialPeriod[]> {
@@ -101,13 +107,14 @@ export function expandPeriods(periods: ClockSpecialPeriod[], exams: ExamWeek[], 
  * 計算出勤用的行事曆：
  * - 放假日＝手動設定 ＋ 自動判定（同一天以手動設定為準）；落在特殊時段內的日子不自動判定放假（例如考試週只有少數人來，也不能整天當放假）
  * - 特殊時段＝固定日期的時段 ＋ 考試週
+ * - 請假＝已核准的請假代課紀錄
  */
-export async function loadClockCalendar(from: string, to: string): Promise<{ holidays: ClockHoliday[]; periods: EffectivePeriod[] }> {
-  const [manual, auto, sp, exams, termStarts] = await Promise.all([loadHolidays(from, to), loadAutoHolidays(from, to), loadSpecialPeriods(), loadExamWeeks(), loadTermStartDates()]);
+export async function loadClockCalendar(from: string, to: string): Promise<{ holidays: ClockHoliday[]; periods: EffectivePeriod[]; leaves: ClockLeave[] }> {
+  const [manual, auto, sp, exams, termStarts, leaves] = await Promise.all([loadHolidays(from, to), loadAutoHolidays(from, to), loadSpecialPeriods(), loadExamWeeks(), loadTermStartDates(), loadClockLeaves(from, to)]);
   const periods = expandPeriods(sp, exams, from, to, termStarts);
   const set = new Set(manual.map((h) => h.holiday_date));
   const inPeriod = (d: string) => periods.some((p) => p.from <= d && d <= p.to);
-  return { holidays: [...manual, ...auto.filter((h) => !set.has(h.holiday_date) && !inPeriod(h.holiday_date))], periods };
+  return { holidays: [...manual, ...auto.filter((h) => !set.has(h.holiday_date) && !inPeriod(h.holiday_date))], periods, leaves };
 }
 
 export type ClockTerm = { key: string; label: string; academicYear: number; from: string; to: string; isCurrent: boolean };
@@ -200,8 +207,10 @@ export function buildDays(p: {
   overrides: ClockOverride[];
   holidays: Map<string, ClockHoliday>;
   periods?: EffectivePeriod[]; // 特殊時段／考試週：期間內改用設定的上下班時間
+  leaves?: ClockLeave[]; // 全部人的請假（函式內依 teacher_id 挑出該員工的）
 }): DaySummary[] {
-  const { dates, employee, shiftsById, records, overrides, holidays, periods = [] } = p;
+  const { dates, employee, shiftsById, records, overrides, holidays, periods = [], leaves = [] } = p;
+  const leaveByDate = new Map(leaves.filter((l) => l.teacher_id === employee.teacher_id).map((l) => [l.day, l]));
   const myShifts = employee.shift_ids.map((id) => shiftsById.get(id)).filter(Boolean) as ClockShift[];
   const byDate = new Map<string, ClockRecord[]>();
   for (const r of records) {
@@ -221,6 +230,7 @@ export function buildDays(p: {
       shifts: applyPeriods(myShifts, date, periods),
       override: ovByDate.get(date) ?? null,
       holiday: holidays.get(date) ?? null,
+      leave: leaveByDate.get(date) ?? null,
       today: now.date,
       nowMinutes: now.minutes,
     })
