@@ -163,14 +163,14 @@ export const DEFAULT_REPORT_CARD_STYLE: ReportCardStyleConfig = {
     // 是藍字、「99號」是紅字、「高三／忠班」也是藍字，這幾個顏色會在下面 JSX
     // 那幾個 <Text> 直接加 color，不放在這個共用色票裡（因為只有這幾個字要上色，
     // 其他大部分文字還是黑色，放共用色票反而不好對應）。
-    yearBoxBg: '#92D050',
-    termBoxBg: '#92D050',
-    infoValueBg: '#FFF2CC',
-    infoValueGreenBg: '#92D050',
-    sectionTitleBg: '#F2F2F2',
-    cellLeftLabelBg: '#FFF9E6',
-    springTermBg: '#EAF3FC',
-    fallTermBg: '#FDECE2',
+    yearBoxBg: 'transparent',
+    termBoxBg: 'transparent',
+    infoValueBg: 'transparent',
+    infoValueGreenBg: 'transparent',
+    sectionTitleBg: 'transparent',
+    cellLeftLabelBg: 'transparent',
+    springTermBg: 'transparent',
+    fallTermBg: 'transparent',
     borderColor: '#000000',
   },
   sizes: {
@@ -601,73 +601,51 @@ function ScoreTable({
     // 也就永遠精準對齊紀律。表頭兩列（科目/比重/上下學期/學年成績、期中/期末/
     // 平時/總分）跟期中期末平時比重列維持固定高度不參與縮放。
     <View style={{ flex: 1 }}>
-      {/* 科目/比重/學期表頭 */}
-      <View style={styles.row}>
-        <View style={[styles.cellHeadFirst, styles.subjectCol, { justifyContent: 'center' }]}>
+      {/* 表頭：科目／比重／學年成績各是一個貫穿三列的大格；中間的上下學期區塊才分三列
+          （學期名稱、期中期末平時總分、各項佔比）。佔比來自 grading_rules，見 lib/reportCard.ts。 */}
+      <View style={{ flexDirection: 'row' }}>
+        <View style={[styles.cellHeadFirst, styles.subjectCol, { borderBottom: BORDER }]}>
           <Text style={{ fontSize: 10, fontWeight: 700 }}>{labels.subject}</Text>
         </View>
-        <View style={[styles.cellHead, styles.weightCol]}>
+        <View style={[styles.cellHead, styles.weightCol, { borderBottom: BORDER }]}>
           <Text>{labels.weight}</Text>
         </View>
-        {/* 【2026-08-23 修正格線對齊】這兩格原本寫死 39%，跟下面「期中/期末/平時/
-            總分」四個小格實際寬度（scoreColWidth，依科目/比重/全學年欄位可調整後
-            自動算出來的剩餘寬度平分）對不起來——兩者沒有用同一個數字來源，
-            8.33+8.33+39+39+16.67 加起來甚至超過100%，導致這一列（連同同一列裡的
-            科目/比重/學年成績）被引擎整列等比例縮小，跟下面所有列的格線對不齊。
-            改成跟下面一樣用 scoreColWidth*4 計算，兩者永遠是同一個數字，格線永遠對齊。 */}
-        <View style={[styles.cellHead, { width: `${scoreColWidth * 4}%`, backgroundColor: config.colors.springTermBg }]}>
-          <Text>上學期</Text>
+        <View style={{ width: `${scoreColWidth * 8}%` }}>
+          <View style={styles.row}>
+            <View style={[styles.cellHead, { width: '50%', backgroundColor: config.colors.springTermBg }]}>
+              <Text>上學期</Text>
+            </View>
+            <View style={[styles.cellHead, { width: '50%', backgroundColor: config.colors.fallTermBg }]}>
+              <Text>下學期</Text>
+            </View>
+          </View>
+          <View style={styles.row}>
+            {(['期中', '期末', '平時', '總分', '期中', '期末', '平時', '總分'] as const).map((h, i) => (
+              <View key={'h' + i} style={[styles.cellHead, { width: '12.5%', backgroundColor: i < 4 ? config.colors.springTermBg : config.colors.fallTermBg }]}>
+                <Text>{h}</Text>
+              </View>
+            ))}
+          </View>
+          {(() => {
+            const sw = terms.上學期?.stageWeights ?? terms.下學期?.stageWeights;
+            if (!sw) return null;
+            const pctText = (n: number) => `${n % 1 === 0 ? n : n.toFixed(1)}%`;
+            const one = [sw.midterm, sw.final, sw.daily, sw.midterm + sw.final + sw.daily];
+            return (
+              <View style={[styles.row, { minHeight: 12 }]}>
+                {[...one, ...one].map((v, i) => (
+                  <View key={'sw' + i} style={[styles.cell, { width: '12.5%', minHeight: 12, padding: 1, backgroundColor: i < 4 ? config.colors.springTermBg : config.colors.fallTermBg }]}>
+                    <Text style={{ fontSize: 6.5 }}>{pctText(v)}</Text>
+                  </View>
+                ))}
+              </View>
+            );
+          })()}
         </View>
-        <View style={[styles.cellHead, { width: `${scoreColWidth * 4}%`, backgroundColor: config.colors.fallTermBg }]}>
-          <Text>下學期</Text>
-        </View>
-        <View style={[styles.cellHead, styles.annualCol]}>
+        <View style={[styles.cellHead, styles.annualCol, { borderBottom: BORDER }]}>
           <Text>{labels.annualTotal}</Text>
         </View>
       </View>
-      <View style={styles.row}>
-        <View style={[styles.cellFirst, styles.subjectCol]} />
-        <View style={[styles.cell, styles.weightCol]} />
-        {(['期中', '期末', '平時', '總分'] as const).map((h) => (
-          <View key={'s' + h} style={[styles.cellHead, styles.scoreCol, { backgroundColor: config.colors.springTermBg }]}>
-            <Text>{h}</Text>
-          </View>
-        ))}
-        {(['期中', '期末', '平時', '總分'] as const).map((h) => (
-          <View key={'f' + h} style={[styles.cellHead, styles.scoreCol, { backgroundColor: config.colors.fallTermBg }]}>
-            <Text>{h}</Text>
-          </View>
-        ))}
-        <View style={[styles.cell, styles.annualCol]} />
-      </View>
-      {/* 期中/期末/平時各佔比重（%）：對應反映事項「曠課/遲到/事假/全勤/考試%這些
-          文字說明是否可以直接抓取我們上傳的數據自動修正」——這裡直接讀
-          terms.上學期/下學期.stageWeights（來自 grading_rules，見 lib/reportCard.ts），
-          不是寫死的35/35/30，之後在後台調整佔比，這裡自動跟著變。上下學期理論上
-          用同一套 grading_rules（同一個學年度），只是各自可能還沒有資料，優先顯示
-          任一學期查得到的值。 */}
-      {(() => {
-        const sw = terms.上學期?.stageWeights ?? terms.下學期?.stageWeights;
-        if (!sw) return null;
-        const pctText = (n: number) => `${n % 1 === 0 ? n : n.toFixed(1)}%`;
-        return (
-          <View style={[styles.row, { minHeight: 12 }]}>
-            <View style={[styles.cellFirst, styles.subjectCol, { minHeight: 12 }]} />
-            <View style={[styles.cell, styles.weightCol, { minHeight: 12 }]} />
-            {[sw.midterm, sw.final, sw.daily, sw.midterm + sw.final + sw.daily].map((v, i) => (
-              <View key={'sw-s' + i} style={[styles.cell, styles.scoreCol, { minHeight: 12, padding: 1, backgroundColor: config.colors.springTermBg }]}>
-                <Text style={{ fontSize: 6.5 }}>{pctText(v)}</Text>
-              </View>
-            ))}
-            {[sw.midterm, sw.final, sw.daily, sw.midterm + sw.final + sw.daily].map((v, i) => (
-              <View key={'sw-f' + i} style={[styles.cell, styles.scoreCol, { minHeight: 12, padding: 1, backgroundColor: config.colors.fallTermBg }]}>
-                <Text style={{ fontSize: 6.5 }}>{pctText(v)}</Text>
-              </View>
-            ))}
-            <View style={[styles.cell, styles.annualCol, { minHeight: 12 }]} />
-          </View>
-        );
-      })()}
 
       {/* 科目列：固定 TOTAL_SUBJECT_SLOTS(11)列——前 MAX_REAL_SUBJECT_SLOTS(10)列是
           真實科目（不夠10科的班級後面補空白列），最後1列固定是出缺席（沒有資料
@@ -1515,14 +1493,11 @@ export function ReportCardDocument({ data, styleConfig }: { data: ReportCardData
               <View style={[styles.infoValue, { width: '12%' }]}>
                 <Text>{data.studentName}</Text>
               </View>
-              <View style={[styles.infoValue, { width: '6%' }]}>
-                <Text style={{ color: '#0000FF' }}>{data.gradeLevel}</Text>
-              </View>
-              <View style={[styles.infoValue, { width: '6%' }]}>
-                <Text style={{ color: '#0000FF' }}>{data.className}</Text>
-              </View>
-              <View style={[styles.infoValueGreen, { width: '6%' }]}>
-                <Text style={{ color: '#FF0000' }}>{String(data.seatNo).padStart(2, '0')}號</Text>
+              <View style={[styles.infoValue, { width: '18%', paddingHorizontal: 4 }]}>
+                <Text>
+                  <Text style={{ color: '#0000FF' }}>{`${data.gradeLevel}${data.className}`}</Text>
+                  <Text style={{ color: '#FF0000' }}>{` ${String(data.seatNo).padStart(2, '0')}號`}</Text>
+                </Text>
               </View>
             </View>
 
