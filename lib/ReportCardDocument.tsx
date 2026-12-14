@@ -1047,7 +1047,7 @@ function AttendanceDisciplinePanel({
             {spring && fall ? (
               <>
                 <Text>{signed(annualDisciplineBonus(terms))}</Text>
-                <Text style={{ fontSize: config.sizes.baseFontSize * 0.75 }}>平均</Text>
+                <Text style={{ fontSize: config.sizes.baseFontSize * 0.75 }}>(平均)</Text>
               </>
             ) : null}
           </View>
