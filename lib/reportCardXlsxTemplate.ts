@@ -1,9 +1,13 @@
 import * as fs from 'fs';
+import { annualDisciplineBonus } from './promotion';
 import * as path from 'path';
 import ExcelJS from 'exceljs';
 import { supabaseAdmin } from './supabaseAdmin';
 import type { ReportCardData, TermBlock } from './ReportCardDocument';
 import { conductGradeLabel } from './ReportCardDocument';
+
+// 範本「升留級」值的儲存格
+const PROMOTION_CELL = 'M14';
 
 // ============================================================
 // 成績單「直接套用學校自己的 Excel 範本」——反映事項「請用EXCEL表，如果要做成
@@ -235,6 +239,13 @@ export async function fillReportCardXlsx(templateBuffer: Buffer, data: ReportCar
   setCell(detail, CLASS_SIZE_FALL_CELL, fall?.ready ? fall.classSize : null);
   setCell(detail, CLASS_RANK_SPRING_CELL, spring?.ready ? spring.classRank : null);
   setCell(detail, CLASS_RANK_FALL_CELL, fall?.ready ? fall.classRank : null);
+
+  // ---------- 升留級：範本原本只用學業平均判定，改成加上兩學期獎懲分的平均
+  // （規則見 lib/promotion.ts）；仍保留公式，老師在 Excel 裡改分數會跟著重算。----------
+  const bonus = annualDisciplineBonus(data.terms);
+  detail.getCell(PROMOTION_CELL).value = {
+    formula: `IF(N1="上學期","-",IF(K17="","",IF(ROUND(K17+(${bonus}),2)>=60,"升級","留級")))`,
+  } as any;
 
   // ---------- 導師評語 ----------
   setCell(detail, REMARK_CELL, data.remark || '');

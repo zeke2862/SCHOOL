@@ -1,4 +1,5 @@
 import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
+import { promotionSummary, type PromotionSummary } from './promotion';
 import { registerNotoSansTC } from './pdfFonts';
 
 // 中文字型註冊：見 lib/pdfFonts.ts 的完整說明。原本這裡完全沒有註冊字型
@@ -374,7 +375,7 @@ function buildStyles(config: ReportCardStyleConfig) {
       // 長方格；justifyContent 從上一輪的 flex-start（label貼頂）改回 center，
       // 搭配 alignItems:'center'（signLabel 本身 textAlign 已經是 center，這裡補上
       // 容器的 alignItems，讓文字水平也置中，不是貼左），達成「垂直水平置中」。
-      signBox: { flex: 1, borderLeft: BORDER, borderTop: BORDER, minHeight: 50, padding: 5, justifyContent: 'center', alignItems: 'center' },
+      signBox: { width: '25%', borderLeft: BORDER, padding: 2, justifyContent: 'center', alignItems: 'center' },
       signLabel: { fontSize: base, fontWeight: 700, textAlign: 'center' },
 
       // 【2026-08-23 修正】原本 minHeight:70，評語文字一長就會把框「撐高」，進而把
@@ -387,7 +388,7 @@ function buildStyles(config: ReportCardStyleConfig) {
       // 中間那條格線為止，寬度比例跟 leftCol/rightCol 用同一組常數換算，兩邊改
       // 版面比例時（例如以後樣本欄寬再調整）這裡會自動跟著對齊，不用另外維護
       // 一個寫死的百分比。右邊（原本 rightCol 底下）留白，不畫格線也不放文字。
-      remarkBox: { width: `${(LEFT_COL_FLEX / (LEFT_COL_FLEX + RIGHT_COL_FLEX)) * 100}%`, height: REMARK_BOX_HEIGHT, padding: 6, overflow: 'hidden', borderRight: BORDER },
+      remarkBox: { height: REMARK_BOX_HEIGHT, padding: 6, overflow: 'hidden' },
       remarkLabel: { fontSize: base, fontWeight: 700, marginBottom: 3 },
       remarkText: { fontSize: base, lineHeight: 1.5 },
     }),
@@ -472,16 +473,6 @@ function annualTotal(subject: string, terms: ReportCardData['terms']): string {
 function annualAverage(spring: number | null | undefined, fall: number | null | undefined): string {
   if (spring == null || fall == null) return '';
   return round2((spring + fall) / 2).toFixed(2);
-}
-
-// 升留級：只有下學期成績單、而且上下學期的學業平均都有（學年成績欄有數字）才判定；
-// 學年學業平均 >= 60 寫「升級」，未滿寫「留級」。用的是跟版面上「學年成績－學業平均」
-// 同一個數字，跟學校 Excel 範本的公式（=IF(上學期,"-",IF(K17>=60,…))）同一套規則。
-export function promotionResult(currentTerm: string, terms: ReportCardData['terms']): '' | '升級' | '留級' {
-  if (currentTerm !== '下學期') return '';
-  const annual = annualAverage(terms.上學期?.academicAverage.total, terms.下學期?.academicAverage.total);
-  if (annual === '') return '';
-  return Number(annual) >= 60 ? '升級' : '留級';
 }
 
 // 【2026-08-23 新增】導師評語自動縮字：對應「請控制好大小，讓正、反面永遠維持
@@ -762,7 +753,7 @@ function ScoreTable({
           2個給等第」，下學期比照辦理，等第的顯示空間因此也跟著變大（從占全部下學期
           後面的固定17%，改成跟著 scoreCol 的實際寬度走）。最後全學年平均欄維持在
           最右邊不變（跟樣本一致）。 */}
-      <View style={{ flexDirection: 'row', borderBottom: BORDER, flex: 5, minHeight: 0, overflow: 'hidden' }}>
+      <View style={{ flexDirection: 'row', borderBottom: BORDER, ...unitFlex(5, config), minHeight: 0, overflow: 'hidden' }}>
         <View style={{ flexDirection: 'column', width: `${config.layout.subjectColWidthPercent + config.layout.weightColWidthPercent}%` }}>
           {(
             [
@@ -894,6 +885,13 @@ function rightPanelLayout() {
   return { attendanceFlex, classSizeFlex, promotionFlex, gapFlex, signatureFlex };
 }
 
+// 左表與右側面板都切成「17 個等高格」。Yoga 分配 flex 高度時會先扣掉每個子項自己的
+// 框線再均分，所以占 n 格的區塊必須先保留 n 條框線的高度（flexBasis），兩邊每一格
+// 才會一樣高、橫線才會對齊（否則每列差一點，往下累積到 1pt 以上）。
+function unitFlex(units: number, config: ReportCardStyleConfig) {
+  return { flexGrow: units, flexShrink: 1, flexBasis: units * config.sizes.borderWidth };
+}
+
 function AttendanceDisciplinePanel({
   promotion,
   terms,
@@ -902,7 +900,7 @@ function AttendanceDisciplinePanel({
   labels,
   config,
 }: {
-  promotion: '' | '升級' | '留級';
+  promotion: PromotionSummary | null;
   terms: ReportCardData['terms'];
   styles: ReturnType<typeof buildStyles>['sheet'];
   BORDER: string;
@@ -935,11 +933,11 @@ function AttendanceDisciplinePanel({
           用同一個 LEFT_HEADER_FIXED_PT 高度，內部兩列各自 flex:1 均分——這樣
           底下「曠課」那一列的上緣，才會跟左表「科目1」列的上緣切齊在同一個高度。 */}
       <View style={{ height: LEFT_HEADER_FIXED_PT }}>
-        <View style={[styles.row, { flex: 1 }]}>
-          <View style={[styles.sectionTitle, { width: '50%' }]}>
+        <View style={[styles.row, { height: 22 }]}>
+          <View style={[styles.sectionTitle, { width: '50%', paddingVertical: 0 }]}>
             <Text>{labels.attendanceRecordTitle}</Text>
           </View>
-          <View style={[styles.sectionTitle, { width: '50%', borderLeft: BORDER }]}>
+          <View style={[styles.sectionTitle, { width: '50%', borderLeft: BORDER, paddingVertical: 0 }]}>
             <Text>{labels.disciplineRecordTitle}</Text>
           </View>
         </View>
@@ -977,7 +975,7 @@ function AttendanceDisciplinePanel({
       <View style={{ flex: 1 }}>
         {/* 曠課／遲到／病假／事假／公假／全勤：對齊左表第1~6科（idx0＝0~5），
             flex:6，內部6列各自flex:1均分。 */}
-        <View style={{ flex: layout.attendanceFlex }}>
+        <View style={unitFlex(layout.attendanceFlex, config)}>
           {[0, 1, 2, 3, 4, 5].map((i) => {
             const attnKey = attnKeys[i];
             const discKey = discKeys[i];
@@ -1073,51 +1071,51 @@ function AttendanceDisciplinePanel({
             上，label:value 的 flex 比例要改成大約 0.89:1（而不是原本的 1.2:1）。
             改完之後再次用 pdftoppm 渲染量測，確認這條分隔線已經精準對齊上方
             「下學期」欄的右邊界。 */}
-        <View style={{ flex: layout.classSizeFlex, flexDirection: 'row', minHeight: 0 }}>
-          <View style={[styles.sectionTitle, { flex: 47.45, minHeight: 0 }]}>
+        <View style={{ ...unitFlex(layout.classSizeFlex, config), flexDirection: 'row', minHeight: 0, borderBottom: BORDER }}>
+          <View style={[styles.sectionTitle, { width: '23.725%', minHeight: 0 }]}>
             <Text style={{ fontSize: styles.sectionTitle.fontSize }}>{labels.classSize}</Text>
           </View>
-          <View style={{ flex: 52.56, borderLeft: BORDER, minHeight: 0 }}>
+          <View style={{ width: '26.28%', borderLeft: BORDER, minHeight: 0 }}>
             <View style={{ borderBottom: BORDER, flexDirection: 'row', flex: 1, minHeight: 0, backgroundColor: config.colors.springTermBg }}>
-              <View style={{ flex: 0.89, padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
+              <View style={{ width: '50%', padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
                 {/* 【本輪修正】把 label:value 比例改窄（見上面的說明）之後，「上學期」
                     三個字用原本的字級會被欄寬截斷，這裡跟著把這個標籤的字級縮小一些
                     （0.82倍），實測縮小後三個字能完整顯示、不會被截斷或換行。 */}
                 <Text style={{ fontSize: styles.cell.fontSize * 0.82, textAlign: 'center' }}>上學期</Text>
               </View>
-              <View style={{ flex: 1, padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
+              <View style={{ width: '50%', padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
                 <Text style={{ fontSize: styles.cell.fontSize, textAlign: 'center' }}>{spring?.classSize ?? ''}</Text>
               </View>
             </View>
             <View style={{ flexDirection: 'row', flex: 1, minHeight: 0, backgroundColor: config.colors.fallTermBg }}>
-              <View style={{ flex: 0.89, padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
+              <View style={{ width: '50%', padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
                 <Text style={{ fontSize: styles.cell.fontSize * 0.82, textAlign: 'center' }}>下學期</Text>
               </View>
-              <View style={{ flex: 1, padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
+              <View style={{ width: '50%', padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
                 <Text style={{ fontSize: styles.cell.fontSize, textAlign: 'center' }}>{fall?.classSize ?? ''}</Text>
               </View>
             </View>
           </View>
-          <View style={[styles.sectionTitle, { flex: 47.45, borderLeft: BORDER, minHeight: 0 }]}>
+          <View style={[styles.sectionTitle, { width: '23.725%', borderLeft: BORDER, minHeight: 0 }]}>
             <Text style={{ fontSize: styles.sectionTitle.fontSize }}>{labels.classRank}</Text>
           </View>
-          <View style={{ flex: 52.56, borderLeft: BORDER, minHeight: 0 }}>
+          <View style={{ width: '26.28%', borderLeft: BORDER, minHeight: 0 }}>
             <View style={{ borderBottom: BORDER, flexDirection: 'row', flex: 1, minHeight: 0, backgroundColor: config.colors.springTermBg }}>
-              <View style={{ flex: 0.89, padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
+              <View style={{ width: '50%', padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
                 {/* 【本輪修正】把 label:value 比例改窄（見上面的說明）之後，「上學期」
                     三個字用原本的字級會被欄寬截斷，這裡跟著把這個標籤的字級縮小一些
                     （0.82倍），實測縮小後三個字能完整顯示、不會被截斷或換行。 */}
                 <Text style={{ fontSize: styles.cell.fontSize * 0.82, textAlign: 'center' }}>上學期</Text>
               </View>
-              <View style={{ flex: 1, padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
+              <View style={{ width: '50%', padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
                 <Text style={{ fontSize: styles.cell.fontSize, textAlign: 'center' }}>{spring?.classRank ?? ''}</Text>
               </View>
             </View>
             <View style={{ flexDirection: 'row', flex: 1, minHeight: 0, backgroundColor: config.colors.fallTermBg }}>
-              <View style={{ flex: 0.89, padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
+              <View style={{ width: '50%', padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
                 <Text style={{ fontSize: styles.cell.fontSize * 0.82, textAlign: 'center' }}>下學期</Text>
               </View>
-              <View style={{ flex: 1, padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
+              <View style={{ width: '50%', padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
                 <Text style={{ fontSize: styles.cell.fontSize, textAlign: 'center' }}>{fall?.classRank ?? ''}</Text>
               </View>
             </View>
@@ -1150,11 +1148,11 @@ function AttendanceDisciplinePanel({
             （50%／50%），這條線就會精準落在跟上面那條同一個位置，上下對齊；
             下面的「gap」間隔列（見下方）也一併同步改成 flex:1／flex:1，維持
             兩段線在同一直線上、貫穿到底。 */}
-        <View style={{ flex: layout.promotionFlex, flexDirection: 'row', minHeight: 0, borderTop: BORDER, borderBottom: BORDER }}>
-          <View style={[styles.sectionTitle, { flex: 1, minHeight: 0 }]}>
+        <View style={{ ...unitFlex(layout.promotionFlex, config), flexDirection: 'row', minHeight: 0, borderBottom: BORDER }}>
+          <View style={[styles.sectionTitle, { width: '50%', minHeight: 0 }]}>
             <Text style={{ fontSize: styles.sectionTitle.fontSize }}>{labels.promotionStatus}</Text>
           </View>
-          <View style={[styles.sectionTitle, { flex: 1, minHeight: 0, borderLeft: BORDER }]}>
+          <View style={[styles.sectionTitle, { width: '50%', minHeight: 0, borderLeft: BORDER }]}>
             <Text style={{ fontSize: styles.sectionTitle.fontSize }}>{labels.parentSignature}</Text>
           </View>
         </View>
@@ -1179,14 +1177,38 @@ function AttendanceDisciplinePanel({
             改成 flex:1｜flex:1（見上方說明），這裡跟著同步改，兩段線才會維持在
             同一條直線上。 */}
         {layout.gapFlex > 0 && (
-          <View style={{ flex: layout.gapFlex, minHeight: 0, flexDirection: 'row' }}>
-            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontSize: 26, fontWeight: 700 }}>{promotion}</Text>
+          <View style={{ ...unitFlex(layout.gapFlex, config), minHeight: 0, flexDirection: 'row', borderBottom: BORDER }}>
+            {/* 升留級的值：左邊寫升級/留級，右邊列出學業、獎懲、升級成績 */}
+            <View style={{ width: '50%', flexDirection: 'row' }}>
+              {promotion && (
+                <>
+                  {/* 直寫：「升／級」一個字一行（跟最右側日期同樣的做法，不用 transform） */}
+                  <View style={{ width: '32%', alignItems: 'center', justifyContent: 'center' }}>
+                    {promotion.result.split('').map((ch) => (
+                      <Text key={ch} style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.25 }}>{ch}</Text>
+                    ))}
+                  </View>
+                  <View style={{ width: '68%', justifyContent: 'center', paddingRight: 4 }}>
+                    {(
+                      [
+                        ['學業', promotion.academic.toFixed(2)],
+                        ['獎懲', (promotion.bonus >= 0 ? '+' : '') + promotion.bonus.toFixed(2)],
+                        ['升級成績', promotion.total.toFixed(2)],
+                      ] as const
+                    ).map(([label, value], i) => (
+                      <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2, borderTop: i === 2 ? BORDER : 'none' }}>
+                        <Text style={{ fontSize: 9, fontWeight: i === 2 ? 700 : 400 }}>{label}</Text>
+                        <Text style={{ fontSize: 9, fontWeight: i === 2 ? 700 : 400 }}>{value}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </>
+              )}
             </View>
-            <View style={{ flex: 1, borderLeft: BORDER }} />
+            <View style={{ width: '50%', borderLeft: BORDER }} />
           </View>
         )}
-        <View style={[styles.row, { flex: layout.signatureFlex, minHeight: 0, borderBottom: 'none' }]}>
+        <View style={[styles.row, { ...unitFlex(layout.signatureFlex, config), minHeight: 0 }]}>
           {[labels.homeroomSign, labels.disciplineSign, labels.academicSign, labels.principalSign].map((label, i) => (
             <View key={label} style={[styles.signBox, i === 0 ? { borderLeft: 0 } : {}]}>
               <Text style={styles.signLabel}>{label}</Text>
@@ -1509,7 +1531,7 @@ export function ReportCardDocument({ data, styleConfig }: { data: ReportCardData
                 <ScoreTable terms={data.terms} styles={styles} BORDER={BORDER} labels={labels} config={config} scoreColWidth={scoreColWidth} />
               </View>
               <View style={styles.rightCol}>
-                <AttendanceDisciplinePanel promotion={promotionResult(data.currentTerm, data.terms)} terms={data.terms} styles={styles} BORDER={BORDER} labels={labels} config={config} />
+                <AttendanceDisciplinePanel promotion={promotionSummary(data.currentTerm, data.terms)} terms={data.terms} styles={styles} BORDER={BORDER} labels={labels} config={config} />
               </View>
             </View>
 
@@ -1528,14 +1550,16 @@ export function ReportCardDocument({ data, styleConfig }: { data: ReportCardData
                 右半邊要嘛沒畫、要嘛是靠別的元件湊巧對齊——不是「整張表格邊框」。
                 改成把 borderTop 移到最外層這個橫跨 leftCol+rightCol 全寬的 row
                 容器上，一條線畫滿整個表格寬度，兩個子元件都不用再各自處理。 */}
-            <View style={{ flexDirection: 'row', height: REMARK_BOX_HEIGHT, borderTop: BORDER }}>
+            <View style={{ flexDirection: 'row', height: REMARK_BOX_HEIGHT }}>
+              <View style={styles.leftCol}>
               <View style={styles.remarkBox}>
                 <Text style={styles.remarkLabel}>{labels.remark}</Text>
                 <Text style={[styles.remarkText, { fontSize: remarkFontSize, lineHeight: 1.4 }]}>{remarkDisplay}</Text>
               </View>
-              <View style={{ flex: RIGHT_COL_FLEX, flexDirection: 'row', borderBottom: BORDER }}>
+              </View>
+              <View style={[styles.rightCol, { flexDirection: 'row' }]}>
                 {[0, 1, 2, 3].map((i) => (
-                  <View key={`sign-ext-${i}`} style={{ flex: 1, borderLeft: i === 0 ? 'none' : BORDER }} />
+                  <View key={`sign-ext-${i}`} style={{ width: '25%', borderLeft: i === 0 ? 'none' : BORDER }} />
                 ))}
               </View>
             </View>
