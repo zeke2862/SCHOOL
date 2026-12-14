@@ -1341,7 +1341,7 @@ function CoverPage({
         </View>
 
         {/* 右折頁：校徽 → 泰文/中文校名 → （留白） */}
-        <View style={coverColumn}>
+        <View style={[coverColumn, { justifyContent: 'flex-start' }]}>
           {/* 【2026-09-04 修正】反映事項「校徽放大到【不滿60分者為丁等(不及格)】的
               高度」：原本校徽固定 60×60pt，比中折頁「操行成績標準」那五行文字
               （含標題）矮很多。實際用 pdftoppm 渲染量測過「操行成績標準：」標題
@@ -1376,17 +1376,21 @@ function CoverPage({
               17/12/12，中文 17 → 20）。放大後的字級用同一份 pdftoppm 渲染流程
               實測過，最長的一行（สมาคมยูนนาน จังหวัดเชียงราย）在這個欄寬底下
               仍然是一行，沒有被截斷或換行。 */}
-          <View style={{ alignItems: 'center' }}>
+          {/* marginTop 讓泰文校名與中欄「出缺席加分及扣分」那一行同高 */}
+          <View style={{ alignItems: 'center', marginTop: 30 }}>
             <Text style={{ fontSize: 17, fontWeight: 700, textAlign: 'center', fontFamily: 'NotoSansThai' }}>โรงเรียนหัวหยุน</Text>
             <Text style={{ fontSize: 12, textAlign: 'center', marginBottom: 2, fontFamily: 'NotoSansThai' }}>โดย</Text>
             <Text style={{ fontSize: 12, textAlign: 'center', marginBottom: 8, fontFamily: 'NotoSansThai' }}>สมาคมยูนนาน จังหวัดเชียงราย</Text>
             <Text style={{ fontSize: 20, fontWeight: 700, textAlign: 'center' }}>清萊雲南會館附屬</Text>
             <Text style={{ fontSize: 20, fontWeight: 700, textAlign: 'center' }}>華雲學校</Text>
           </View>
-          <Text style={{ fontSize: 8, color: '#666', textAlign: 'center' }}>{formatPrintDate(data.printedAt)}</Text>
         </View>
       </View>
 
+      {/* 日期放在右折頁最底下置中 */}
+      <View style={{ position: 'absolute', bottom: 20, left: '66.667%', width: '33.333%', alignItems: 'center' }}>
+        <Text style={{ fontSize: 8, color: '#666' }}>{formatPrintDate(data.printedAt)}</Text>
+      </View>
       {data.sample && <SampleMark />}
     </Page>
   );
