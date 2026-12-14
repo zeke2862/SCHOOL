@@ -103,6 +103,8 @@ export type ReportCardStyleConfig = {
     // 現有 cellLeftLabelBg（淡黃，列標籤用）、sectionTitleBg（灰，標題用）區分開。
     springTermBg: string;
     fallTermBg: string;
+    springTermHeadBg: string;
+    fallTermHeadBg: string;
     borderColor: string;
   };
   sizes: {
@@ -169,8 +171,10 @@ export const DEFAULT_REPORT_CARD_STYLE: ReportCardStyleConfig = {
     infoValueGreenBg: 'transparent',
     sectionTitleBg: 'transparent',
     cellLeftLabelBg: 'transparent',
-    springTermBg: 'transparent',
-    fallTermBg: 'transparent',
+    springTermBg: '#E6F1FB',
+    fallTermBg: '#FAECE7',
+    springTermHeadBg: '#B5D4F4',
+    fallTermHeadBg: '#F5C4B3',
     borderColor: '#000000',
   },
   sizes: {
@@ -540,6 +544,11 @@ function truncateRemark(text: string): string {
   return text.slice(0, REMARK_MAX_CHARS - 1) + '…';
 }
 
+// 左表「上學期｜下學期｜學年成績」之間的粗分隔線：黑白列印時不靠顏色也分得出學期。
+function termDivider(config: ReportCardStyleConfig) {
+  return { borderLeft: `${Math.max(config.sizes.borderWidth * 2.5, 2)}pt solid ${config.colors.borderColor}` };
+}
+
 function ScoreTable({
   terms,
   styles,
@@ -612,16 +621,16 @@ function ScoreTable({
         </View>
         <View style={{ width: `${scoreColWidth * 8}%` }}>
           <View style={styles.row}>
-            <View style={[styles.cellHead, { width: '50%', backgroundColor: config.colors.springTermBg }]}>
+            <View style={[styles.cellHead, { width: '50%', backgroundColor: config.colors.springTermHeadBg }]}>
               <Text>上學期</Text>
             </View>
-            <View style={[styles.cellHead, { width: '50%', backgroundColor: config.colors.fallTermBg }]}>
+            <View style={[styles.cellHead, { width: '50%', backgroundColor: config.colors.fallTermHeadBg }, termDivider(config)]}>
               <Text>下學期</Text>
             </View>
           </View>
           <View style={styles.row}>
             {(['期中', '期末', '平時', '總分', '期中', '期末', '平時', '總分'] as const).map((h, i) => (
-              <View key={'h' + i} style={[styles.cellHead, { width: '12.5%', backgroundColor: i < 4 ? config.colors.springTermBg : config.colors.fallTermBg }]}>
+              <View key={'h' + i} style={[styles.cellHead, { width: '12.5%', backgroundColor: i < 4 ? config.colors.springTermBg : config.colors.fallTermBg }, i === 4 ? termDivider(config) : {}]}>
                 <Text>{h}</Text>
               </View>
             ))}
@@ -634,7 +643,7 @@ function ScoreTable({
             return (
               <View style={[styles.row, { minHeight: 12 }]}>
                 {[...one, ...one].map((v, i) => (
-                  <View key={'sw' + i} style={[styles.cell, { width: '12.5%', minHeight: 12, padding: 1, backgroundColor: i < 4 ? config.colors.springTermBg : config.colors.fallTermBg }]}>
+                  <View key={'sw' + i} style={[styles.cell, { width: '12.5%', minHeight: 12, padding: 1, backgroundColor: i < 4 ? config.colors.springTermBg : config.colors.fallTermBg }, i === 4 ? termDivider(config) : {}]}>
                     <Text style={{ fontSize: 6.5 }}>{pctText(v)}</Text>
                   </View>
                 ))}
@@ -642,7 +651,7 @@ function ScoreTable({
             );
           })()}
         </View>
-        <View style={[styles.cellHead, styles.annualCol, { borderBottom: BORDER }]}>
+        <View style={[styles.cellHead, styles.annualCol, { borderBottom: BORDER }, termDivider(config)]}>
           <Text>{labels.annualTotal}</Text>
         </View>
       </View>
@@ -672,7 +681,7 @@ function ScoreTable({
             <View style={[styles.cell, styles.scoreCol, { fontSize: denseFontSize, padding: densePadding, backgroundColor: config.colors.springTermBg }]}>
               <Text>{s ? fmtRounded(s.total) : ''}</Text>
             </View>
-            <View style={[styles.cell, styles.scoreCol, { fontSize: denseFontSize, padding: densePadding, backgroundColor: config.colors.fallTermBg }]}>
+            <View style={[styles.cell, styles.scoreCol, { fontSize: denseFontSize, padding: densePadding, backgroundColor: config.colors.fallTermBg }, termDivider(config)]}>
               <Text>{s ? fmtRounded(fall?.midterm) : ''}</Text>
             </View>
             <View style={[styles.cell, styles.scoreCol, { fontSize: denseFontSize, padding: densePadding, backgroundColor: config.colors.fallTermBg }]}>
@@ -684,7 +693,7 @@ function ScoreTable({
             <View style={[styles.cell, styles.scoreCol, { fontSize: denseFontSize, padding: densePadding, backgroundColor: config.colors.fallTermBg }]}>
               <Text>{s ? fmtRounded(fall?.total) : ''}</Text>
             </View>
-            <View style={[styles.cell, styles.annualCol, { fontSize: denseFontSize, padding: densePadding }]}>
+            <View style={[styles.cell, styles.annualCol, { fontSize: denseFontSize, padding: densePadding }, termDivider(config)]}>
               <Text>{s ? annualTotal(s.subject, terms) : ''}</Text>
             </View>
           </View>
@@ -709,11 +718,11 @@ function ScoreTable({
           </View>
         ))}
         {(['midterm', 'final', 'daily', 'total'] as const).map((k) => (
-          <View key={'fa' + k} style={[styles.cell, styles.scoreCol, { fontSize: denseFontSize, padding: densePadding, backgroundColor: config.colors.fallTermBg }]}>
+          <View key={'fa' + k} style={[styles.cell, styles.scoreCol, { fontSize: denseFontSize, padding: densePadding, backgroundColor: config.colors.fallTermBg }, k === 'midterm' ? termDivider(config) : {}]}>
             <Text>{fmtRounded(terms.下學期?.academicAverage[k])}</Text>
           </View>
         ))}
-        <View style={[styles.cell, styles.annualCol, { fontSize: denseFontSize, padding: densePadding }]}>
+        <View style={[styles.cell, styles.annualCol, { fontSize: denseFontSize, padding: densePadding }, termDivider(config)]}>
           <Text>{annualAverage(terms.上學期?.academicAverage.total, terms.下學期?.academicAverage.total)}</Text>
         </View>
       </View>
@@ -770,7 +779,7 @@ function ScoreTable({
         </View>
 
         {/* 下學期：分數(2欄寬) + 等第(2欄寬，貫穿五列)，理由同上學期那一塊。 */}
-        <View style={{ width: `${scoreColWidth * 4}%`, flexDirection: 'row', borderLeft: BORDER, backgroundColor: config.colors.fallTermBg }}>
+        <View style={{ width: `${scoreColWidth * 4}%`, flexDirection: 'row', ...termDivider(config), backgroundColor: config.colors.fallTermBg }}>
           <View style={{ flex: 2, flexDirection: 'column' }}>
             {(['overall', 'politeness', 'dress', 'service', 'discipline'] as const).map((key, i) => (
               <View key={key} style={{ flex: 1, minHeight: 0, overflow: 'hidden', justifyContent: 'center', alignItems: 'center', borderBottom: i < 4 ? BORDER : 'none' }}>
@@ -784,7 +793,7 @@ function ScoreTable({
         </View>
 
         {/* 全學年平均：跟其他列一樣，維持在最右邊 */}
-        <View style={{ width: `${config.layout.annualColWidthPercent}%`, borderLeft: BORDER, flexDirection: 'column' }}>
+        <View style={{ width: `${config.layout.annualColWidthPercent}%`, ...termDivider(config), flexDirection: 'column' }}>
           {(['overall', 'politeness', 'dress', 'service', 'discipline'] as const).map((key, i) => (
             <View key={key} style={{ flex: 1, minHeight: 0, overflow: 'hidden', justifyContent: 'center', alignItems: 'center', borderBottom: i < 4 ? BORDER : 'none' }}>
               <Text style={{ fontSize: denseFontSize }}>{annualAverage(terms.上學期?.conduct[key], terms.下學期?.conduct[key])}</Text>
