@@ -392,9 +392,9 @@ function buildStyles(config: ReportCardStyleConfig) {
       // 中間那條格線為止，寬度比例跟 leftCol/rightCol 用同一組常數換算，兩邊改
       // 版面比例時（例如以後樣本欄寬再調整）這裡會自動跟著對齊，不用另外維護
       // 一個寫死的百分比。右邊（原本 rightCol 底下）留白，不畫格線也不放文字。
-      remarkBox: { height: REMARK_BOX_HEIGHT, padding: 6, overflow: 'hidden' },
-      remarkLabel: { fontSize: base, fontWeight: 700, marginBottom: 3 },
-      remarkText: { fontSize: base, lineHeight: 1.5 },
+      remarkBox: { height: REMARK_BOX_HEIGHT, padding: 6, overflow: 'hidden', justifyContent: 'center' },
+      remarkLabel: { fontSize: base, fontWeight: 700, marginBottom: 3, textAlign: 'center' },
+      remarkText: { fontSize: base, lineHeight: 1.5, textAlign: 'center' },
     }),
   };
 }
@@ -1127,7 +1127,7 @@ function AttendanceDisciplinePanel({
                       <Text key={ch} style={{ fontSize: 36, fontWeight: 700, lineHeight: 1.2 }}>{ch}</Text>
                     ))}
                   </View>
-                  <View style={{ width: '55%', justifyContent: 'center', alignItems: 'flex-start' }}>
+                  <View style={{ width: '55%', justifyContent: 'center', alignItems: 'center' }}>
                     {/* 寬度固定：標籤和數字靠在一起，不撐滿整格 */}
                     <View style={{ width: 80 }}>
                       {(

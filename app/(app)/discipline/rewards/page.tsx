@@ -40,6 +40,18 @@ const COUNT_OPTIONS = [1, 2, 3, 4, 5];
 type ClassOption = { id: string; label: string };
 type StudentRow = { student_no: string; seat_no: number; name: string };
 type RecentRow = { id: string; student_no: string; event_date: string; event_type: string; points: number; reason: string | null };
+type MyRow = {
+  id: string;
+  student_no: string;
+  event_date: string;
+  event_type: string;
+  count: number;
+  reason: string;
+  status: string;
+  b_by: string | null;
+  a_by: string | null;
+  s_by: string | null;
+};
 type ReviewRow = {
   id: string;
   student_no: string;
@@ -94,6 +106,54 @@ export default function RewardsPage() {
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewNameByNo, setReviewNameByNo] = useState<Record<string, string>>({});
   const [reviewRequesterByUid, setReviewRequesterByUid] = useState<Record<string, string>>({});
+
+  // 我自己送出、還在審核中的申請：任何主管都還沒處理前可以直接修改
+  const [myRows, setMyRows] = useState<MyRow[]>([]);
+  const [myNameByNo, setMyNameByNo] = useState<Record<string, string>>({});
+  const [editing, setEditing] = useState<{ id: string; event_type: string; count: number; reason: string } | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
+  async function loadMyRequests() {
+    const appUser = await getCurrentAppUser();
+    if (!appUser) return;
+    const { data, error } = await supabase
+      .from('conduct_event_requests')
+      .select('id, student_no, event_date, event_type, count, reason, status, b_by, a_by, s_by')
+      .eq('requested_by', appUser.id)
+      .in('status', ['待B審核', '待A審核', '待S審核'])
+      .order('requested_at', { ascending: false });
+    if (error) {
+      setLoadError('讀取我送出的申請失敗：' + error.message);
+      return;
+    }
+    const rows = (data ?? []) as MyRow[];
+    setMyRows(rows);
+    const nos = Array.from(new Set(rows.map((r) => r.student_no)));
+    if (nos.length > 0) {
+      const { data: studs } = await supabase.from('students').select('student_no, name').in('student_no', nos);
+      setMyNameByNo(Object.fromEntries((studs ?? []).map((st: any) => [st.student_no, st.name])));
+    }
+  }
+
+  async function saveEdit() {
+    if (!editing) return;
+    if (!editing.reason.trim()) return alert('請填寫原因。');
+    setSavingEdit(true);
+    const { error } = await supabase.rpc('update_conduct_event_request', {
+      p_id: editing.id,
+      p_event_type: editing.event_type,
+      p_count: editing.count,
+      p_reason: editing.reason.trim(),
+    });
+    setSavingEdit(false);
+    if (error) alert('修改失敗：' + error.message);
+    else {
+      setEditing(null);
+      setMessage('申請已修改。');
+    }
+    loadMyRequests();
+    loadReviewQueue();
+  }
 
   // 我能審哪幾關：訓導處成員審第一關；管理員A（訓導處或沒有部門的 admin_a）審第二關；S／開發人員可審任何一關
   const canStageB = isFull;
@@ -252,6 +312,7 @@ export default function RewardsPage() {
   useEffect(() => {
     if (!ready) return;
     loadReviewQueue();
+    loadMyRequests();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, myStage]);
 
@@ -289,8 +350,9 @@ export default function RewardsPage() {
     const ok = window.confirm(
       `即將送出以下${kind}申請：\n\n${summary}\n\n原因：${reason.trim()}\n\n` +
         (isFull
-          ? '送出後直接送管理員A審核（A 可再決定是否送管理員S），通過後才會正式記錄到學生資料，點選確認後無法自行撤回。'
-          : '送出後先由訓導處審核，再送管理員A（A 可再決定是否送管理員S），通過後才會正式記錄到學生資料，點選確認後無法自行撤回。')
+          ? '送出後直接送管理員A審核（A 可再決定是否送管理員S），通過後才會正式記錄到學生資料。'
+          : '送出後先由訓導處審核，再送管理員A（A 可再決定是否送管理員S），通過後才會正式記錄到學生資料。') +
+        '\n\n同一位學生同一天的同一項目只能送一次；審核主管處理前可以修改，但無法撤回。'
     );
     if (!ok) return;
 
@@ -315,7 +377,7 @@ export default function RewardsPage() {
     const { error } = await supabase.from('conduct_event_requests').insert(payload);
     setBusy(false);
     if (error) {
-      alert('送出申請失敗：' + error.message);
+      alert(`送出申請失敗，這一批都沒有送出：\n${error.message}`);
       return;
     }
     setMessage(`已送出 ${rows.length} 位學生的${kind}申請，${isFull ? '待管理員A審核' : '待訓導處審核'}。`);
@@ -323,6 +385,8 @@ export default function RewardsPage() {
     setRewardType({});
     setRewardCount({});
     setReason('');
+    loadMyRequests();
+    loadReviewQueue();
   }
 
   const reviewCheckedIds = Object.keys(reviewChecked).filter((id) => reviewChecked[id]);
@@ -353,6 +417,7 @@ export default function RewardsPage() {
       alert('部分申請處理失敗：\n' + failures.join('\n'));
     }
     loadReviewQueue();
+    loadMyRequests();
     loadRecent(students.map((s) => s.student_no));
   }
 
@@ -451,6 +516,78 @@ export default function RewardsPage() {
               </div>
             </>
           )}
+        </div>
+      )}
+
+      {myRows.length > 0 && (
+        <div style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 16, marginBottom: 24 }}>
+          <h2 style={{ fontSize: 14, marginBottom: 4 }}>我送出、審核中的申請</h2>
+          <p style={{ fontSize: 12, color: 'var(--sub)', marginBottom: 8 }}>審核主管處理前可以直接修改；處理後就不能再改。</p>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <tbody>
+              {myRows.map((r) => {
+                const editable = !r.b_by && !r.a_by && !r.s_by && r.status !== '待S審核';
+                const isEditing = editing?.id === r.id;
+                const typeOptions: readonly string[] = (REWARD_TYPES as readonly string[]).includes(r.event_type) ? REWARD_TYPES : PUNISHMENT_TYPES;
+                return (
+                  <tr key={r.id} style={{ borderTop: '1px solid var(--line)' }}>
+                    <td style={{ padding: 6 }}>{r.event_date}</td>
+                    <td style={{ padding: 6 }}>{myNameByNo[r.student_no] ?? r.student_no}</td>
+                    <td style={{ padding: 6 }}>
+                      {isEditing ? (
+                        <select value={editing.event_type} onChange={(e) => setEditing({ ...editing, event_type: e.target.value })} style={{ padding: 4 }}>
+                          {typeOptions.map((t) => (
+                            <option key={t} value={t}>
+                              {t}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        r.event_type
+                      )}
+                    </td>
+                    <td style={{ padding: 6 }}>
+                      {isEditing ? (
+                        <select value={editing.count} onChange={(e) => setEditing({ ...editing, count: Number(e.target.value) })} style={{ padding: 4 }}>
+                          {COUNT_OPTIONS.map((n) => (
+                            <option key={n} value={n}>
+                              {n} 次
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        `${r.count} 次`
+                      )}
+                    </td>
+                    <td style={{ padding: 6, color: 'var(--sub)' }}>
+                      {isEditing ? (
+                        <input value={editing.reason} onChange={(e) => setEditing({ ...editing, reason: e.target.value })} style={{ padding: 4, width: '100%' }} />
+                      ) : (
+                        r.reason
+                      )}
+                    </td>
+                    <td style={{ padding: 6, fontSize: 12, color: '#A36A2D' }}>{STATUS_LABEL[r.status] ?? r.status}</td>
+                    <td style={{ padding: 6, textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      {isEditing ? (
+                        <>
+                          <button onClick={saveEdit} disabled={savingEdit} style={{ padding: '4px 10px', marginRight: 6 }}>
+                            {savingEdit ? '儲存中…' : '儲存'}
+                          </button>
+                          <button onClick={() => setEditing(null)} disabled={savingEdit} style={{ padding: '4px 10px' }}>
+                            取消
+                          </button>
+                        </>
+                      ) : editable ? (
+                        <button onClick={() => setEditing({ id: r.id, event_type: r.event_type, count: r.count, reason: r.reason })} style={{ padding: '4px 10px' }}>
+                          修改
+                        </button>
+                      ) : null}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
