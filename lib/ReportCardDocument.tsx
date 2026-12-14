@@ -1,5 +1,5 @@
-import { Document, Page, Text, View, StyleSheet, Image } from '@react-pdf/renderer';
-import { promotionSummary, type PromotionSummary } from './promotion';
+import { Document, Page, Text, View, StyleSheet, Image, Svg, Line } from '@react-pdf/renderer';
+import { promotionSummary, annualDisciplineBonus, type PromotionSummary } from './promotion';
 import { registerNotoSansTC } from './pdfFonts';
 
 // 中文字型註冊：見 lib/pdfFonts.ts 的完整說明。原本這裡完全沒有註冊字型
@@ -879,6 +879,11 @@ function unitFlex(units: number, config: ReportCardStyleConfig) {
   return { flexGrow: units, flexShrink: 1, flexBasis: units * config.sizes.borderWidth };
 }
 
+// 獎懲分數的寫法：一律帶正負號、兩位小數。
+function signed(n: number): string {
+  return (n >= 0 ? '+' : '') + n.toFixed(2);
+}
+
 function AttendanceDisciplinePanel({
   promotion,
   terms,
@@ -1010,102 +1015,41 @@ function AttendanceDisciplinePanel({
           })}
         </View>
 
-        {/* 全班人數／全班名次：對齊左表第7~8科（idx0＝6~7），flex:2（占2格），細項
-            「上學期」「下學期」各自對齊第7科／第8科（各佔內部flex:1，即1格）。
-            【2026-09-02 修正】這個 row 跟底下巢狀的 attnValGroupCol／內部兩個
-            上下學期小格，原本都沒有 minHeight:0——跟 ScoreTable 科目列（line 610）
-            同一個 react-pdf/Yoga「flex 子項預設 minHeight:auto（＝内容自然高度）
-            不會真的縮到 flex 比例算出來的高度」的已知問題，沒補 minHeight:0 的
-            這幾層在只有短短一兩行文字內容時，量測階段量到的「內容自然高度」還
-            看不出明顯異常，但只要跟下面「升留級」列同一種寫法放在一起比對，
-            或字級/欄寬設定一變動，一樣會出現跟左表對不齊的情形；這裡統一加
-            minHeight:0，確保永遠精準吃到 flex 比例分配到的高度，不受內容自然
-            高度影響。 */}
-        {/* 【2026-09-04 修正】反映事項「全班人數、全班名次右邊的寫上學期、下學期的
-            兩列都要分割為兩欄」：原本「上學期 32」「下學期 32」是一個 Text 塞完
-            標籤+數值，這裡拆成 label／value 兩個直欄（中間補 borderLeft 垂直線），
-            跟出席記錄/懲獎記錄表格「項目｜上學期｜下學期｜合計」同一種分欄方式。 */}
-        {/* 【本輪修正】反映事項「全班人數、全班名次右邊的文字及數字請放大」：
-            這裡的「上學期／下學期」標籤跟後面的數值原本都是寫死 fontSize:7，
-            比其他同一列（曠課~全勤）的數值格用的 styles.cell.fontSize（＝可在
-            後台「成績單樣式設定」調整的 base）明顯小了一截，兩種資料看起來
-            大小不一致。改成套用同一個 styles.cell.fontSize，字級跟其他數值格
-            一致（也會一起隨後台設定放大/縮小），不再是獨立寫死的小字。 */}
-        {/* 【本輪修正】反映事項「全班人數與全班名次右邊的上下學期表格右側垂直線
-            請對齊上下方表格，整列上下方橫線請對齊左側表格高度」：這一列原本用
-            styles.attnLabelWideCol／styles.attnValGroupCol（固定 width 百分比，
-            2組label+value合計超過100%寬度，全靠 Yoga 的 flex-shrink 自動壓縮
-            回100%）——shrink 是「先假設每個元素都拿得到自己宣告的寬度，超出容器
-            的部分再按比例砍回來」，這個砍量的計算在不同字級/內容長度下可能跟
-            文字本身的最小寬度打架（例如「全班名次」四個字要求的最小寬度，可能
-            比 shrink 後分配到的寬度還寬，Yoga 就不會真的壓到那麼窄，這一格會比
-            預期寬，後面的值欄跟著被往右推，右邊界因此對不齊）。改成直接用
-            flex（沿用原本 47.45／52.56 這兩個數字本身的比例，不要再包一層
-            width%），4個子項目的寬度由 Yoga 一次性按比例分配、恰好加總等於
-            這一列的整個寬度，不會有「先超出、再砍回來」這一步、也就不會被
-            內容最小寬度卡住，右邊界永遠精準對齊。同時把裡面每一層 View 都加上
-            minHeight:0（含最裡面「上學期/下學期」兩個子列以及各自的
-            標籤/數值格），避免任何一層文字內容的預設高度蓋過 flex 分配到的
-            高度，累積誤差導致整列比左表對應高度多出幾個像素。
-
-            【本輪修正】反映事項「全班人數/全班名次「上學期」右側的垂直線請對齊
-            上方「下學期」的左右格線」：這裡「上學期/下學期」下面各自的
-            [標籤(上學期)｜數值(32)] 這兩欄，原本 label:value 的 flex 比例是
-            1.2:1，用 pdftoppm 實際渲染量出來，label/value 中間那條分隔線落在
-            比「上方「曠課」等項目列的『下學期』欄右邊界」還要再往右一點的地方
-            （量出來對不齊，偏了大約15px）。這裡用同一份渲染結果反推：要讓這條
-            線剛好落在「上方『下學期』欄右邊界」（也就是『下學期／合計』的分隔線）
-            上，label:value 的 flex 比例要改成大約 0.89:1（而不是原本的 1.2:1）。
-            改完之後再次用 pdftoppm 渲染量測，確認這條分隔線已經精準對齊上方
-            「下學期」欄的右邊界。 */}
+        {/* 名次／人數 ＋ 獎懲分數：占 2 格。欄位沿用上面出席／懲獎表的「項目｜上學期｜下學期｜合計」
+            （寬度是整個右側面板的 10.585% 與 13.14%），直線和底色一路往下。
+            左半第三欄沒有「學年名次」這個資料，畫斜線；右半第三欄是兩學期獎懲的平均，
+            跟升留級格用的是同一個數字（lib/promotion.ts）。 */}
         <View style={{ ...unitFlex(layout.classSizeFlex, config), flexDirection: 'row', minHeight: 0, borderBottom: BORDER }}>
-          <View style={[styles.sectionTitle, { width: '23.725%', minHeight: 0 }]}>
-            <Text style={{ fontSize: styles.sectionTitle.fontSize }}>{labels.classSize}</Text>
+          <View style={[styles.cellLeftLabel, { width: '10.585%', paddingHorizontal: 0 }]}>
+            <Text>名次</Text>
+            <Text>人數</Text>
           </View>
-          <View style={{ width: '26.28%', borderLeft: BORDER, minHeight: 0 }}>
-            <View style={{ borderBottom: BORDER, flexDirection: 'row', flex: 1, minHeight: 0, backgroundColor: config.colors.springTermBg }}>
-              <View style={{ width: '50%', padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
-                {/* 【本輪修正】把 label:value 比例改窄（見上面的說明）之後，「上學期」
-                    三個字用原本的字級會被欄寬截斷，這裡跟著把這個標籤的字級縮小一些
-                    （0.82倍），實測縮小後三個字能完整顯示、不會被截斷或換行。 */}
-                <Text style={{ fontSize: styles.cell.fontSize * 0.82, textAlign: 'center' }}>上學期</Text>
-              </View>
-              <View style={{ width: '50%', padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
-                <Text style={{ fontSize: styles.cell.fontSize, textAlign: 'center' }}>{spring?.classSize ?? ''}</Text>
-              </View>
+          {[spring, fall].map((t, i) => (
+            <View key={'rank' + i} style={[styles.cell, { width: '13.14%', paddingHorizontal: 0, backgroundColor: i === 0 ? config.colors.springTermBg : config.colors.fallTermBg }]}>
+              <Text>{t && t.classSize != null ? `${t.classRank ?? '—'}/${t.classSize}` : ''}</Text>
             </View>
-            <View style={{ flexDirection: 'row', flex: 1, minHeight: 0, backgroundColor: config.colors.fallTermBg }}>
-              <View style={{ width: '50%', padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
-                <Text style={{ fontSize: styles.cell.fontSize * 0.82, textAlign: 'center' }}>下學期</Text>
-              </View>
-              <View style={{ width: '50%', padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
-                <Text style={{ fontSize: styles.cell.fontSize, textAlign: 'center' }}>{fall?.classSize ?? ''}</Text>
-              </View>
-            </View>
+          ))}
+          <View style={{ width: '13.14%', borderLeft: BORDER }}>
+            <Svg style={{ width: '100%', height: '100%' }} viewBox="0 0 100 100" preserveAspectRatio="none">
+              <Line x1="0" y1="100" x2="100" y2="0" stroke={config.colors.borderColor} strokeWidth={1} />
+            </Svg>
           </View>
-          <View style={[styles.sectionTitle, { width: '23.725%', borderLeft: BORDER, minHeight: 0 }]}>
-            <Text style={{ fontSize: styles.sectionTitle.fontSize }}>{labels.classRank}</Text>
+          <View style={[styles.cellLeftLabel, { width: '10.585%', paddingHorizontal: 0, borderLeft: BORDER }]}>
+            <Text>獎懲</Text>
+            <Text>分數</Text>
           </View>
-          <View style={{ width: '26.28%', borderLeft: BORDER, minHeight: 0 }}>
-            <View style={{ borderBottom: BORDER, flexDirection: 'row', flex: 1, minHeight: 0, backgroundColor: config.colors.springTermBg }}>
-              <View style={{ width: '50%', padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
-                {/* 【本輪修正】把 label:value 比例改窄（見上面的說明）之後，「上學期」
-                    三個字用原本的字級會被欄寬截斷，這裡跟著把這個標籤的字級縮小一些
-                    （0.82倍），實測縮小後三個字能完整顯示、不會被截斷或換行。 */}
-                <Text style={{ fontSize: styles.cell.fontSize * 0.82, textAlign: 'center' }}>上學期</Text>
-              </View>
-              <View style={{ width: '50%', padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
-                <Text style={{ fontSize: styles.cell.fontSize, textAlign: 'center' }}>{spring?.classRank ?? ''}</Text>
-              </View>
+          {[spring, fall].map((t, i) => (
+            <View key={'bonus' + i} style={[styles.cell, { width: '13.14%', paddingHorizontal: 0, backgroundColor: i === 0 ? config.colors.springTermBg : config.colors.fallTermBg }]}>
+              <Text>{t ? signed(Number(t.disciplineAdjustment ?? 0)) : ''}</Text>
             </View>
-            <View style={{ flexDirection: 'row', flex: 1, minHeight: 0, backgroundColor: config.colors.fallTermBg }}>
-              <View style={{ width: '50%', padding: 1, justifyContent: 'center', alignItems: 'center', minHeight: 0 }}>
-                <Text style={{ fontSize: styles.cell.fontSize * 0.82, textAlign: 'center' }}>下學期</Text>
-              </View>
-              <View style={{ width: '50%', padding: 2, justifyContent: 'center', alignItems: 'center', borderLeft: BORDER, minHeight: 0 }}>
-                <Text style={{ fontSize: styles.cell.fontSize, textAlign: 'center' }}>{fall?.classRank ?? ''}</Text>
-              </View>
-            </View>
+          ))}
+          <View style={[styles.cell, { width: '13.14%', paddingHorizontal: 0 }]}>
+            {spring && fall ? (
+              <>
+                <Text>{signed(annualDisciplineBonus(terms))}</Text>
+                <Text style={{ fontSize: config.sizes.baseFontSize * 0.75 }}>平均</Text>
+              </>
+            ) : null}
           </View>
         </View>
 
@@ -1181,7 +1125,7 @@ function AttendanceDisciplinePanel({
                       {(
                         [
                           ['學業', promotion.academic.toFixed(2)],
-                          ['獎懲', (promotion.bonus >= 0 ? '+' : '') + promotion.bonus.toFixed(2)],
+                          ['獎懲', signed(promotion.bonus)],
                           ['升級成績', promotion.total.toFixed(2)],
                         ] as const
                       ).map(([label, value], i) => (
