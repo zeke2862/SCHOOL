@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
 import LeaveForm, { TeacherOption } from '@/components/leave/LeaveForm';
 import { MyLeaveList } from '@/components/leave/LeaveList';
+import { StaffLeaveForm, StaffLeaveList } from '@/components/leave/StaffLeave';
 
 // 老師自己請假：只能替自己的課請假，順便選那一節有空堂的老師代課（也可以先不選，由教務處安排）。
 export default function LeavePage() {
@@ -59,8 +60,17 @@ export default function LeavePage() {
         <LeaveForm mode="self" userId={me.userId} term={term} teachers={teachers.filter((t) => t.id === me.teacherId)} fixedTeacherId={me.teacherId} onDone={() => setRefreshKey((k) => k + 1)} />
       </section>
 
+      <section style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 16, marginBottom: 24 }}>
+        <h2 style={{ fontSize: 14, marginBottom: 4 }}>整天請假（當天沒有課）</h2>
+        <p style={{ fontSize: 12, color: 'var(--sub)', marginBottom: 12, lineHeight: 1.7 }}>
+          行政人員或當天沒有排課時用這裡登記，送出後由教務主任核准，核准後打卡紀錄會自動顯示請假。當天有課請用上面的「我要請假」安排代課。
+        </p>
+        <StaffLeaveForm mode="self" onDone={() => setRefreshKey((k) => k + 1)} />
+        <StaffLeaveList teacherId={me.teacherId} refreshKey={refreshKey} />
+      </section>
+
       <section>
-        <h2 style={{ fontSize: 14, marginBottom: 12 }}>我的請假紀錄</h2>
+        <h2 style={{ fontSize: 14, marginBottom: 12 }}>我的請假紀錄（有課的節次）</h2>
         <MyLeaveList teacherId={me.teacherId} teacherNames={Object.fromEntries(teachers.map((t) => [t.id, t.name]))} refreshKey={refreshKey} />
       </section>
     </main>

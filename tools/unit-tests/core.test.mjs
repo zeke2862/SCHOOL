@@ -31,6 +31,9 @@ t('打卡：有請假、沒打卡 → 請假，不算缺勤也不列應到', () 
   assert.match(d.note, /喪假 2 節/);
   assert.equal(clockDay({ leave: null }).status, '缺勤');
 });
+t('打卡：整天假（0 節）備註寫整天', () => {
+  assert.match(clockDay({ leave: { teacher_id: 't', day: '2026-11-16', leave_type: '病假', periods: 0 } }).note, /病假（整天）/);
+});
 t('打卡：公假沒打卡 → 公出；事假混公假算請假', () => {
   const leave = (leave_type) => ({ leave: { teacher_id: 't', day: '2026-11-16', leave_type, periods: 1 } });
   assert.equal(clockDay(leave('公假')).status, '公出');

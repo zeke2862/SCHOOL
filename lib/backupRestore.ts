@@ -52,6 +52,7 @@ export const RESTORE_TABLES = [
   'scheduler_backups',
   'academic_terms',
   'substitute_assignments',
+  'staff_leaves',
   'locked_periods',
   'attendance_alert_settings',
   'general_inventory_items',

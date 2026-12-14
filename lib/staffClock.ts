@@ -63,8 +63,10 @@ export type ClockOverride = {
 
 export type ClockHoliday = { holiday_date: string; name: string };
 
-/** 某位老師某一天已核准的請假（clock_leaves；同一天多節合併成一筆） */
+/** 某位老師某一天已核准的請假（clock_leaves；同一天多節合併成一筆，periods = 0 是整天假） */
 export type ClockLeave = { teacher_id: string; day: string; leave_type: string; periods: number };
+
+const leaveText = (l: ClockLeave) => (l.periods > 0 ? `${l.leave_type} ${l.periods} 節` : `${l.leave_type}（整天）`);
 
 /** 公假／公出算「公出」，其他假別算「請假」 */
 const OFFICIAL_LEAVE_TYPES = ['公假', '公出'];
@@ -345,7 +347,7 @@ export function summarizeDay(p: Parameters<typeof judgeDay>[0]): DaySummary {
   const day = judgeDay(p);
   const { leave, override, holiday } = p;
   if (!leave || override || holiday || !day.shift || day.status === '請假' || day.status === '公出') return day;
-  const text = `請假：${leave.leave_type} ${leave.periods} 節`;
+  const text = `請假：${leaveText(leave)}`;
   return { ...day, note: day.note ? `${day.note}；${text}` : text };
 }
 
@@ -472,7 +474,7 @@ function judgeDay(p: {
     const official = leave.leave_type.split('、').every((t) => OFFICIAL_LEAVE_TYPES.includes(t));
     base.status = official ? '公出' : '請假';
     base.expected = official;
-    base.note = `${leave.leave_type} ${leave.periods} 節（請假紀錄）`;
+    base.note = `${leaveText(leave)}（請假紀錄）`;
     return base;
   }
 

@@ -29,6 +29,7 @@ const REPOINT_TARGETS: Array<{ table: string; column: string }> = [
   { table: 'substitute_assignments', column: 'substitute_teacher_id' },
   { table: 'attendance_notifications', column: 'decided_by' },
   { table: 'staff_notifications', column: 'teacher_id' },
+  { table: 'staff_leaves', column: 'teacher_id' },
 ];
 
 export async function POST(req: NextRequest) {

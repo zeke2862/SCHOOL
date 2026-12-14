@@ -5,6 +5,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { useDepartmentPermissions } from '@/lib/useDepartmentPermissions';
 import { isDepartmentLead } from '@/lib/departments';
 import LeaveForm from '@/components/leave/LeaveForm';
+import { ApproveStaffLeavePanel, StaffLeaveForm, StaffLeaveList } from '@/components/leave/StaffLeave';
 import { ApproveLeavePanel, PendingLeavePanel } from '@/components/leave/LeaveList';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
 
@@ -373,6 +374,14 @@ export default function SubstituteTeachingPage() {
           老師自己送出的請假要由教務主任同意後才生效（教務主任自己的請假由校長／管理員S核定，任何人都不能核定自己的請假）；同意後系統才會通知請假老師與代課老師（並提醒先做課程交接）。教務處代為輸入的請假不用核准。
         </p>
         <ApproveLeavePanel teachers={teachers} isLead={isDepartmentLead(perms.myDepartments, 'academic')} isPrincipal={perms.isSystemAdmin} refreshKey={leaveRefresh} onChanged={() => { setLeaveRefresh((k) => k + 1); load(); }} />
+        <ApproveStaffLeavePanel teachers={teachers} isLead={isDepartmentLead(perms.myDepartments, 'academic')} isPrincipal={perms.isSystemAdmin} refreshKey={leaveRefresh} onChanged={() => setLeaveRefresh((k) => k + 1)} />
+      </section>
+
+      <section id="staff-leave" style={{ border: '1px solid var(--line)', borderRadius: 6, padding: 16, marginBottom: 24 }}>
+        <h2 style={{ fontSize: 14, marginBottom: 4 }}>代為輸入整天請假（當天沒有課的人員）</h2>
+        <p style={{ fontSize: 11, color: 'var(--sub)', marginBottom: 12 }}>行政人員等沒有排課的請假在這裡登記，輸入後立即生效，打卡紀錄自動顯示請假。</p>
+        <StaffLeaveForm mode="proxy" teachers={teachers} onDone={() => setLeaveRefresh((k) => k + 1)} />
+        <StaffLeaveList teachers={teachers} refreshKey={leaveRefresh} />
       </section>
 
       <section id="proxy-leave" style={{ border: '1px solid var(--line)', borderRadius: 6, padding: 16, marginBottom: 24 }}>

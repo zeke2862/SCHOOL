@@ -216,7 +216,7 @@ export function ApproveLeavePanel({ teachers, isLead, isPrincipal, onChanged, re
     onChanged();
   }
 
-  if (rows.length === 0) return <p style={{ fontSize: 12, color: 'var(--sub)' }}>目前沒有等待核准的請假。</p>;
+  if (rows.length === 0) return <p style={{ fontSize: 12, color: 'var(--sub)' }}>目前沒有等待核准的節次請假。</p>;
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       {groups.map((g) => {
