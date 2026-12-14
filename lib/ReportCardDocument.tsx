@@ -318,7 +318,8 @@ function buildStyles(config: ReportCardStyleConfig) {
       // ReportCardDocument 主體），不需要再另外估算/寫死可用高度。這樣不管
       // react-pdf 版本、transform 支援與否，永遠都是「逐字、由上到下、直書」，
       // 不會再有橫書或方向猜錯的問題。
-      dateStrip: { width: 36, borderLeft: BORDER, alignItems: 'center', paddingVertical: 24 },
+      // 日期欄自己框起來（左邊線沿用表格外框的右線），字才是在一個完整的格子裡置中
+      dateStrip: { width: 36, borderTop: BORDER, borderRight: BORDER, borderBottom: BORDER, alignItems: 'center', paddingVertical: 24 },
       dateStripVertical: {
         flex: 1,
         flexDirection: 'column',
@@ -392,8 +393,8 @@ function buildStyles(config: ReportCardStyleConfig) {
       // 中間那條格線為止，寬度比例跟 leftCol/rightCol 用同一組常數換算，兩邊改
       // 版面比例時（例如以後樣本欄寬再調整）這裡會自動跟著對齊，不用另外維護
       // 一個寫死的百分比。右邊（原本 rightCol 底下）留白，不畫格線也不放文字。
-      remarkBox: { height: REMARK_BOX_HEIGHT, padding: 6, overflow: 'hidden', justifyContent: 'center' },
-      remarkLabel: { fontSize: base, fontWeight: 700, marginBottom: 3, textAlign: 'center' },
+      remarkBox: { height: REMARK_BOX_HEIGHT, padding: 6, overflow: 'hidden' },
+      remarkLabel: { fontSize: base, fontWeight: 700, marginBottom: 3, textAlign: 'left' },
       remarkText: { fontSize: base, lineHeight: 1.5, textAlign: 'center' },
     }),
   };
@@ -1472,7 +1473,10 @@ export function ReportCardDocument({ data, styleConfig }: { data: ReportCardData
               <View style={styles.leftCol}>
               <View style={styles.remarkBox}>
                 <Text style={styles.remarkLabel}>{labels.remark}</Text>
-                <Text style={[styles.remarkText, { fontSize: remarkFontSize, lineHeight: 1.4 }]}>{remarkDisplay}</Text>
+                {/* 標題固定在左上角，評語內容在剩下的空間置中 */}
+                <View style={{ flex: 1, justifyContent: 'center' }}>
+                  <Text style={[styles.remarkText, { fontSize: remarkFontSize, lineHeight: 1.4 }]}>{remarkDisplay}</Text>
+                </View>
               </View>
               </View>
               <View style={[styles.rightCol, { flexDirection: 'row' }]}>
