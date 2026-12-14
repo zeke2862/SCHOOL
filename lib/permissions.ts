@@ -141,6 +141,7 @@ export const HUBS: HubDef[] = [
       { key: 'week', label: '一週', show: (c) => c.teacherLike || c.discipline },
       { key: 'records', label: '紀錄查詢', show: (c) => c.homeroom || c.discipline },
       { key: 'subject', label: '任課班級出席查詢', show: (c) => c.teaching || c.discipline },
+      { key: 'missing', label: '漏點名查詢', show: (c) => c.teaching || c.discipline || c.academic },
       { key: 'school', label: '全校總覽', show: (c) => c.discipline },
       { key: 'alert', label: '示警門檻設定', show: (c) => c.disciplineLead },
     ],

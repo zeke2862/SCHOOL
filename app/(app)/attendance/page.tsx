@@ -9,6 +9,7 @@ const TodayPage = dynamic(() => import('@/app/(app)/attendance/mobile/page'), { 
 const WeekPage = dynamic(() => import('@/app/(app)/attendance/weekly/page'), { loading: TabLoading });
 const RecordsPage = dynamic(() => import('@/app/(app)/attendance/report/page'), { loading: TabLoading });
 const SubjectPage = dynamic(() => import('@/app/(app)/attendance/subject-view/page'), { loading: TabLoading });
+const MissingPage = dynamic(() => import('@/app/(app)/attendance/missing/page'), { loading: TabLoading });
 const SchoolPage = dynamic(() => import('@/app/(app)/reports/school-attendance/page'), { loading: TabLoading });
 const AlertSettingsPage = dynamic(() => import('@/app/(app)/admin/attendance-alert-settings/page'), { loading: TabLoading });
 
@@ -22,6 +23,7 @@ export default function AttendanceHubPage() {
         week: () => <WeekPage />,
         records: () => <RecordsPage />,
         subject: () => <SubjectPage />,
+        missing: () => <MissingPage />,
         school: () => <SchoolPage />,
         alert: () => <AlertSettingsPage />,
       }}
