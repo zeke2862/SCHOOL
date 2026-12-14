@@ -475,13 +475,13 @@ function annualAverage(spring: number | null | undefined, fall: number | null | 
 }
 
 // 升留級：只有下學期成績單、而且上下學期的學業平均都有（學年成績欄有數字）才判定；
-// 學年學業平均 >= 60 寫「升」，未滿寫「留」。用的是跟版面上「學年成績－學業平均」
+// 學年學業平均 >= 60 寫「升級」，未滿寫「留級」。用的是跟版面上「學年成績－學業平均」
 // 同一個數字，跟學校 Excel 範本的公式（=IF(上學期,"-",IF(K17>=60,…))）同一套規則。
-export function promotionResult(currentTerm: string, terms: ReportCardData['terms']): '' | '升' | '留' {
+export function promotionResult(currentTerm: string, terms: ReportCardData['terms']): '' | '升級' | '留級' {
   if (currentTerm !== '下學期') return '';
   const annual = annualAverage(terms.上學期?.academicAverage.total, terms.下學期?.academicAverage.total);
   if (annual === '') return '';
-  return Number(annual) >= 60 ? '升' : '留';
+  return Number(annual) >= 60 ? '升級' : '留級';
 }
 
 // 【2026-08-23 新增】導師評語自動縮字：對應「請控制好大小，讓正、反面永遠維持
@@ -902,7 +902,7 @@ function AttendanceDisciplinePanel({
   labels,
   config,
 }: {
-  promotion: '' | '升' | '留';
+  promotion: '' | '升級' | '留級';
   terms: ReportCardData['terms'];
   styles: ReturnType<typeof buildStyles>['sheet'];
   BORDER: string;
