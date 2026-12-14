@@ -474,6 +474,16 @@ function annualAverage(spring: number | null | undefined, fall: number | null | 
   return round2((spring + fall) / 2).toFixed(2);
 }
 
+// 升留級：只有下學期成績單、而且上下學期的學業平均都有（學年成績欄有數字）才判定；
+// 學年學業平均 >= 60 寫「升」，未滿寫「留」。用的是跟版面上「學年成績－學業平均」
+// 同一個數字，跟學校 Excel 範本的公式（=IF(上學期,"-",IF(K17>=60,…))）同一套規則。
+export function promotionResult(currentTerm: string, terms: ReportCardData['terms']): '' | '升' | '留' {
+  if (currentTerm !== '下學期') return '';
+  const annual = annualAverage(terms.上學期?.academicAverage.total, terms.下學期?.academicAverage.total);
+  if (annual === '') return '';
+  return Number(annual) >= 60 ? '升' : '留';
+}
+
 // 【2026-08-23 新增】導師評語自動縮字：對應「請控制好大小，讓正、反面永遠維持
 // 一頁」——這個框本來是 minHeight:70（內容多了就自動長高），內頁其他部分
 // （科目成績表/出缺席懲獎表）已經是固定版面，評語框一旦被長文字撐高，就會把
@@ -885,12 +895,14 @@ function rightPanelLayout() {
 }
 
 function AttendanceDisciplinePanel({
+  promotion,
   terms,
   styles,
   BORDER,
   labels,
   config,
 }: {
+  promotion: '' | '升' | '留';
   terms: ReportCardData['terms'];
   styles: ReturnType<typeof buildStyles>['sheet'];
   BORDER: string;
@@ -1168,7 +1180,9 @@ function AttendanceDisciplinePanel({
             同一條直線上。 */}
         {layout.gapFlex > 0 && (
           <View style={{ flex: layout.gapFlex, minHeight: 0, flexDirection: 'row' }}>
-            <View style={{ flex: 1 }} />
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontSize: 26, fontWeight: 700 }}>{promotion}</Text>
+            </View>
             <View style={{ flex: 1, borderLeft: BORDER }} />
           </View>
         )}
@@ -1495,7 +1509,7 @@ export function ReportCardDocument({ data, styleConfig }: { data: ReportCardData
                 <ScoreTable terms={data.terms} styles={styles} BORDER={BORDER} labels={labels} config={config} scoreColWidth={scoreColWidth} />
               </View>
               <View style={styles.rightCol}>
-                <AttendanceDisciplinePanel terms={data.terms} styles={styles} BORDER={BORDER} labels={labels} config={config} />
+                <AttendanceDisciplinePanel promotion={promotionResult(data.currentTerm, data.terms)} terms={data.terms} styles={styles} BORDER={BORDER} labels={labels} config={config} />
               </View>
             </View>
 

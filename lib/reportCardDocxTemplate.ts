@@ -206,7 +206,12 @@ export function buildReportCardMergeContext(data: ReportCardData): ReportCardMer
 
     // ---- 升留級：只有下學期／學年成績單（上下學期都有資料）才會判斷，
     // 上學期單獨列印時這裡是空字串（跟 PDF 那邊的規則一致，見 ReportCardDocument.tsx）----
-    升留級: s1 && s2 && s2.academicAverage.total != null ? (s2.academicAverage.total >= 60 ? '升級' : '留級') : '',
+    升留級:
+      s1?.academicAverage.total != null && s2?.academicAverage.total != null
+        ? (s1.academicAverage.total + s2.academicAverage.total) / 2 >= 60
+          ? '升級'
+          : '留級'
+        : '',
 
     // ---- 科目成績表格（迴圈欄位，範本裡用 {{#科目}}...{{/科目}} 包住一列表格列）----
     科目,
