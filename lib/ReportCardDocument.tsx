@@ -1161,24 +1161,27 @@ function AttendanceDisciplinePanel({
               {promotion && (
                 <>
                   {/* 直寫：「升／級」一個字一行（跟最右側日期同樣的做法，不用 transform） */}
-                  <View style={{ width: '32%', alignItems: 'center', justifyContent: 'center' }}>
+                  <View style={{ width: '45%', alignItems: 'center', justifyContent: 'center' }}>
                     {promotion.result.split('').map((ch) => (
-                      <Text key={ch} style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.25 }}>{ch}</Text>
+                      <Text key={ch} style={{ fontSize: 36, fontWeight: 700, lineHeight: 1.2 }}>{ch}</Text>
                     ))}
                   </View>
-                  <View style={{ width: '68%', justifyContent: 'center', paddingRight: 4 }}>
-                    {(
-                      [
-                        ['學業', promotion.academic.toFixed(2)],
-                        ['獎懲', (promotion.bonus >= 0 ? '+' : '') + promotion.bonus.toFixed(2)],
-                        ['升級成績', promotion.total.toFixed(2)],
-                      ] as const
-                    ).map(([label, value], i) => (
-                      <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 2, borderTop: i === 2 ? BORDER : 'none' }}>
-                        <Text style={{ fontSize: 9, fontWeight: i === 2 ? 700 : 400 }}>{label}</Text>
-                        <Text style={{ fontSize: 9, fontWeight: i === 2 ? 700 : 400 }}>{value}</Text>
-                      </View>
-                    ))}
+                  <View style={{ width: '55%', justifyContent: 'center', alignItems: 'flex-start' }}>
+                    {/* 寬度固定：標籤和數字靠在一起，不撐滿整格 */}
+                    <View style={{ width: 80 }}>
+                      {(
+                        [
+                          ['學業', promotion.academic.toFixed(2)],
+                          ['獎懲', (promotion.bonus >= 0 ? '+' : '') + promotion.bonus.toFixed(2)],
+                          ['升級成績', promotion.total.toFixed(2)],
+                        ] as const
+                      ).map(([label, value], i) => (
+                        <View key={label} style={{ flexDirection: 'row', paddingVertical: 2, borderTop: i === 2 ? BORDER : 'none' }}>
+                          <Text style={{ width: 46, fontSize: 9.5, fontWeight: i === 2 ? 700 : 400 }}>{label}</Text>
+                          <Text style={{ width: 34, textAlign: 'right', fontSize: 9.5, fontWeight: i === 2 ? 700 : 400 }}>{value}</Text>
+                        </View>
+                      ))}
+                    </View>
                   </View>
                 </>
               )}
@@ -1463,42 +1466,31 @@ export function ReportCardDocument({ data, styleConfig }: { data: ReportCardData
                 <Text>{data.school}</Text>
               </View>
               <View style={styles.yearBox}>
-                <Text style={{ color: '#0000FF' }}>
+                <Text>
                   {data.academicYear} {labels.academicYearSuffix}
                 </Text>
               </View>
               <View style={styles.termBox}>
-                <Text style={{ color: '#0000FF' }}>{data.currentTerm}</Text>
+                <Text>{data.currentTerm}</Text>
               </View>
               <View style={styles.titleBox}>
                 <Text>{labels.title}</Text>
               </View>
             </View>
-            <View style={styles.infoRow}>
-              {/* 【2026-08-23 依「成績單正反.xlsx」欄寬逐格核對後修正】原本這一列（學號／
-                  學生姓名／班級座號）的欄寬比例是估算的，跟樣本檔案實際的欄寬不太一樣，
-                  尤其「學生姓名：」那格明顯偏窄（原本8%，樣本其實是14.65%）、後面「高三／
-                  忠班／99號」三格明顯偏寬（原本9%/9%/8%，樣本其實三格一樣寬、都是6.08%）。
-                  這裡照樣本欄位的實際寬度比例重新對齊。 */}
-              <View style={[styles.infoLabel, { width: '8%' }]}>
-                <Text>學號：</Text>
-              </View>
-              <View style={[styles.infoValue, { width: '10%' }]}>
-                <Text>{data.studentNo}</Text>
-              </View>
-              <View style={[styles.infoLabel, { width: '37%' }]} />
-              <View style={[styles.infoLabel, { width: '15%' }]}>
-                <Text>學生姓名：</Text>
-              </View>
-              <View style={[styles.infoValue, { width: '12%' }]}>
-                <Text>{data.studentName}</Text>
-              </View>
-              <View style={[styles.infoValue, { width: '18%', paddingHorizontal: 4 }]}>
-                <Text>
-                  <Text style={{ color: '#0000FF' }}>{`${data.gradeLevel}${data.className}`}</Text>
-                  <Text style={{ color: '#FF0000' }}>{` ${String(data.seatNo).padStart(2, '0')}號`}</Text>
-                </Text>
-              </View>
+            {/* 資訊列：依序 班級／姓名／學號，標籤緊接著內容，三組平均分散在整列 */}
+            <View style={[styles.infoRow, { justifyContent: 'space-around' }]}>
+              {[
+                ['班級：', `${data.gradeLevel}${data.className} ${String(data.seatNo).padStart(2, '0')}號`],
+                ['姓名：', data.studentName],
+                ['學號：', data.studentNo],
+              ].map(([label, value]) => (
+                <View key={label} style={styles.infoLabel}>
+                  <Text style={{ fontSize: config.sizes.baseFontSize * 1.3 }}>
+                    {label}
+                    <Text style={{ fontWeight: 700 }}>{value}</Text>
+                  </Text>
+                </View>
+              ))}
             </View>
 
             <View style={styles.body}>
