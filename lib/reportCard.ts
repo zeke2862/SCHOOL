@@ -98,7 +98,8 @@ function memo<T>(cache: ReportCardCache | undefined, key: string, fn: () => Prom
   return hit;
 }
 
-async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache): Promise<TermBlock | null> {
+// ignoreLocks 只給「預覽樣張」用：沒鎖定的分數／排名也照樣顯示。正式列印一律 false。
+async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache, ignoreLocks = false): Promise<TermBlock | null> {
   const { data: enrollment } = await supabaseAdmin
     .from('enrollments')
     .select('id, term, class_id, student_no, classes(academic_year, grade_level)')
@@ -185,9 +186,9 @@ async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache): Pr
 
   const locks = locksRes.data;
   const lockRow = Array.isArray(locks) ? locks[0] : locks;
-  const midLocked = !!lockRow?.mid_locked;
-  const finLocked = !!lockRow?.fin_locked;
-  const dayLocked = !!lockRow?.day_locked;
+  const midLocked = ignoreLocks || !!lockRow?.mid_locked;
+  const finLocked = ignoreLocks || !!lockRow?.fin_locked;
+  const dayLocked = ignoreLocks || !!lockRow?.day_locked;
   // fullyReady：三項都鎖定，「學業平均-總分」「全班排名」才顯示；
   // ready：任一項有鎖定就算這個學期有東西可以先印。
   const fullyReady = midLocked && finLocked && dayLocked;
@@ -311,7 +312,40 @@ async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache): Pr
 // ready 的判斷維持跟過去一樣：只有「本次要印的這個學期」三項都鎖定，才視為可以正式
 // 產出（另一個學期不論有沒有鎖定，都只是「還沒有資料/還沒鎖定」單純空白顯示，不會擋住
 // 這學期先印）。
-export async function getReportCardResult(enrollmentId: string, cache?: ReportCardCache): Promise<ReportCardResult> {
+// 「預覽樣張」用：這個學期有沒有任何考試成績。「全勤／出缺席」是系統依點名紀錄自動算的，
+// 學期一開始就有數字，不能當成「已經有成績」。
+function hasScores(block: TermBlock | null): boolean {
+  return (
+    !!block &&
+    block.subjects.some((s: any) => s.subject !== '全勤' && s.subject !== '出缺席' && (s.midterm != null || s.final != null || s.daily != null))
+  );
+}
+
+// 「預覽樣張」用：從同班另一位同學找一個「有已鎖定成績」的學期整欄借來當假資料。
+// 只讀取、只組在記憶體裡，不寫任何資料。
+async function findSampleBlock(classId: string, excludeStudentNo: string, preferTerm: string, cache: ReportCardCache): Promise<TermBlock | null> {
+  const { data: mates } = await supabaseAdmin
+    .from('enrollments')
+    .select('id, term')
+    .eq('class_id', classId)
+    .neq('student_no', excludeStudentNo)
+    .order('seat_no', { ascending: true });
+  // 同一個學期優先，找不到再用另一個學期；最多試前幾位，避免整班掃一遍
+  const sorted = [...(mates ?? [])].sort((a: any, b: any) => Number(b.term === preferTerm) - Number(a.term === preferTerm));
+  for (const term of [preferTerm, ...TERMS.filter((t) => t !== preferTerm)]) {
+    for (const m of sorted.filter((r: any) => r.term === term).slice(0, 5)) {
+      const block = await buildTermBlock((m as any).id, cache);
+      if (block?.ready && hasScores(block)) return block;
+    }
+  }
+  return null;
+}
+
+export async function getReportCardResult(
+  enrollmentId: string,
+  cache?: ReportCardCache,
+  options: { sample?: boolean } = {}
+): Promise<ReportCardResult> {
   const { data: enrollment } = await supabaseAdmin
     .from('enrollments')
     .select('id, seat_no, term, student_no, class_id, students(student_no, name), classes(id, class_name, grade_level, academic_year, homeroom_teacher_id)')
@@ -347,7 +381,7 @@ export async function getReportCardResult(enrollmentId: string, cache?: ReportCa
   ]);
   // 改成「只要期中/期末/平時至少有一項鎖定」就先讓成績單可以產出（已鎖定的部分
   // 正常顯示，未鎖定的維持空白）；三項都沒鎖定才真的沒有東西可以印。
-  if (!anyLockedRes.data) {
+  if (!anyLockedRes.data && !options.sample) {
     return { ready: false, studentNo, studentName, reason: '期中考／期末考／平時分尚未有任一項鎖定，目前沒有已完成的成績可以列印' };
   }
   const siblingEnrollments = siblingRes.data;
@@ -358,12 +392,23 @@ export async function getReportCardResult(enrollmentId: string, cache?: ReportCa
   });
 
   const [springBlock, fallBlock] = await Promise.all(
-    TERMS.map((t) => (enrollmentIdByTerm[t] ? buildTermBlock(enrollmentIdByTerm[t], cache) : Promise.resolve(null)))
+    TERMS.map((t) => (enrollmentIdByTerm[t] ? buildTermBlock(enrollmentIdByTerm[t], cache, !!options.sample) : Promise.resolve(null)))
   );
   const termBlocks: Record<(typeof TERMS)[number], TermBlock | null> = {
     上學期: springBlock,
     下學期: fallBlock,
   };
+
+  let currentTerm = enrollment.term;
+  if (options.sample) {
+    const sampleCache = cache ?? createReportCardCache();
+    for (const t of TERMS) {
+      if (hasScores(termBlocks[t])) continue;
+      const borrowed = await findSampleBlock((enrollment as any).class_id, studentNo, t, sampleCache);
+      if (borrowed) termBlocks[t] = borrowed;
+    }
+    if (termBlocks['下學期']) currentTerm = '下學期'; // 樣張一律看「兩學期都有」的下學期版面
+  }
 
   const remarkRow = remarkRes.data;
 
@@ -374,7 +419,8 @@ export async function getReportCardResult(enrollmentId: string, cache?: ReportCa
     data: {
       school: SCHOOL_NAME,
       academicYear: cls.academic_year,
-      currentTerm: enrollment.term,
+      currentTerm,
+      sample: !!options.sample,
       gradeLevel: cls.grade_level,
       className: cls.class_name,
       studentNo,

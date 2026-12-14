@@ -416,7 +416,7 @@ export default function ScoreEntryPage() {
   // 「產生成績單失敗」，讓人以為這個功能整個壞了；其實最常見的原因是期中/期末/平時分
   // 還沒有三項都鎖定（見 lib/reportCard.ts），這裡改成把 API 回傳的 reason 直接顯示出來，
   // 老師才知道要先做完哪一步（也就是上面的「鎖定」）才能印成績單。
-  async function handlePrintReportCard(enrollmentId: string) {
+  async function handlePrintReportCard(enrollmentId: string, sample = false) {
     // 【2026-08-19】window.open 被瀏覽器靜靜擋掉的問題（跟【班級成績總表】頁同一個
     // 根因：window.open 寫在 await 之後，失去「使用者點擊」的關聯，被彈出視窗封鎖
     // 機制擋下且不會顯示任何提示）——這裡也一併修正，點擊當下先同步開好空白分頁。
@@ -434,7 +434,7 @@ export default function ScoreEntryPage() {
         alert('請重新登入');
         return;
       }
-      const res = await fetch(`/api/reports/report-card/${enrollmentId}`, {
+      const res = await fetch(`/api/reports/report-card/${enrollmentId}${sample ? '?sample=1' : ''}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       if (!res.ok) {
@@ -1209,9 +1209,20 @@ export default function ScoreEntryPage() {
                 <span style={{ color: 'var(--sub)', marginRight: 6 }}>{s.seat_no}</span>
                 {s.name}
               </span>
-              <button onClick={() => handlePrintReportCard(s.enrollment_id)} style={{ fontSize: 12, padding: '4px 10px' }}>
-                預覽／列印
-              </button>
+              <span style={{ display: 'inline-flex', gap: 6 }}>
+                <button onClick={() => handlePrintReportCard(s.enrollment_id)} style={{ fontSize: 12, padding: '4px 10px' }}>
+                  預覽／列印
+                </button>
+                {isAdmin && (
+                  <button
+                    onClick={() => handlePrintReportCard(s.enrollment_id, true)}
+                    title="不需鎖定即可預覽版面；沒成績的學期借同班資料，蓋「樣張」浮水印，不寫入資料"
+                    style={{ fontSize: 12, padding: '4px 10px', color: '#A36A00', border: '1px solid #A36A00', borderRadius: 4, background: 'var(--surface)' }}
+                  >
+                    預覽樣張
+                  </button>
+                )}
+              </span>
             </div>
           ))}
           {classStudents.length === 0 && <p style={{ fontSize: 13, color: 'var(--sub)' }}>這個班級目前沒有在學學生。</p>}

@@ -463,7 +463,7 @@ export default function ClassSummaryPage() {
     });
   }
 
-  async function handlePrintReportCard(enrollmentId: string, format: 'pdf' | 'docx' | 'xlsx' = 'pdf') {
+  async function handlePrintReportCard(enrollmentId: string, format: 'pdf' | 'docx' | 'xlsx' = 'pdf', sample = false) {
     // 【2026-08-19】同一個「window.open 被瀏覽器靜靜擋掉」的問題（見上面
     // handleBatchPrintClass 的說明），這裡也一併修正：點擊當下先同步開好空白分頁。
     // Word 合併列印（.docx）／Excel 範本（.xlsx）瀏覽器不會直接開啟預覽，開的
@@ -484,7 +484,7 @@ export default function ClassSummaryPage() {
         alert('請重新登入');
         return;
       }
-      const res = await fetch(`/api/reports/report-card/${enrollmentId}${format !== 'pdf' ? `?format=${format}` : ''}`, {
+      const res = await fetch(`/api/reports/report-card/${enrollmentId}${sample ? '?sample=1' : format !== 'pdf' ? `?format=${format}` : ''}`, {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       if (!res.ok) {
@@ -1071,6 +1071,16 @@ export default function ClassSummaryPage() {
                           >
                             Excel
                           </button>
+                          {isAdmin && (
+                            <button
+                              onClick={() => handlePrintReportCard(en.id, 'pdf', true)}
+                              className="no-print"
+                              title="不需鎖定即可預覽版面；沒成績的學期借同班資料，蓋「樣張」浮水印，不寫入資料"
+                              style={{ fontSize: 12, padding: '2px 8px', color: '#A36A00', border: '1px solid #A36A00', borderRadius: 4, background: 'var(--surface)' }}
+                            >
+                              樣張
+                            </button>
+                          )}
                         </span>
                       ) : (
                         // 期中/期末/平時單一階段畫面不提供「個人成績單」列印——正式成績單同時

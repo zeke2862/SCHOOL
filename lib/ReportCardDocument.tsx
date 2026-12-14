@@ -83,6 +83,7 @@ export type ReportCardData = {
   terms: Record<'上學期' | '下學期', TermBlock | null>;
   remark: string;
   printedAt: string;
+  sample?: boolean; // 「預覽樣張」：版面蓋浮水印
   policy: ReportCardPolicySummary;
 };
 
@@ -1405,7 +1406,24 @@ function CoverPage({
       <View style={{ position: 'absolute', bottom: 20, right: 26 }}>
         <Text style={{ fontSize: 8, color: '#666' }}>{formatPrintDate(data.printedAt)}</Text>
       </View>
+      {data.sample && <SampleMark />}
     </Page>
+  );
+}
+
+// 「預覽樣張」浮水印：絕對定位疊在頁面上，不影響版面排版。
+function SampleMark() {
+  return (
+    <>
+      <View style={{ position: 'absolute', top: 200, left: 0, right: 0, alignItems: 'center' }}>
+        <Text style={{ fontFamily: 'NotoSansTC', fontSize: 150, fontWeight: 700, color: '#D00000', opacity: 0.16, transform: 'rotate(-22deg)' }}>
+          樣張
+        </Text>
+      </View>
+      <View style={{ position: 'absolute', bottom: 4, left: 0, right: 0, alignItems: 'center' }}>
+        <Text style={{ fontFamily: 'NotoSansTC', fontSize: 9, color: '#D00000' }}>樣張：內含借用的假資料，非正式成績，請勿發放</Text>
+      </View>
+    </>
   );
 }
 
@@ -1524,6 +1542,7 @@ export function ReportCardDocument({ data, styleConfig }: { data: ReportCardData
             </View>
           </View>
         </View>
+        {data.sample && <SampleMark />}
       </Page>
     </Document>
   );

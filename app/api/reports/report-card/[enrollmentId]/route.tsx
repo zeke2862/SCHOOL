@@ -48,8 +48,16 @@ export async function GET(req: NextRequest, { params: routeParams }: { params: P
     }
   }
 
+  // 「預覽樣張」(?sample=1)：只有管理員能用；沒鎖定也能產出、沒成績的學期借同班同學的
+  // 資料當假資料，PDF 蓋「樣張」浮水印。全程唯讀，不寫任何資料。只支援 PDF。
+  const sample = req.nextUrl.searchParams.get('sample') === '1';
+  if (sample && !isTrueAdmin) return NextResponse.json({ error: '只有管理員能預覽樣張' }, { status: 403 });
+  if (sample && req.nextUrl.searchParams.get('format')) {
+    return NextResponse.json({ error: '樣張只支援 PDF' }, { status: 400 });
+  }
+
   // ---- 2. 組資料（跟批次列印共用同一份邏輯，規則異動只要改 lib/reportCard.ts 一處） ----
-  const result = await getReportCardResult(enrollmentId);
+  const result = await getReportCardResult(enrollmentId, undefined, { sample });
   // 用 'reason' in result 判斷、不要用 !result.ready：這個專案 tsconfig 的 strict:false
   // 會讓 TypeScript 對「用 boolean 欄位(ready)做判別」的 union type 沒辦法正確窄化型別
   // （這是 TS 在 strictNullChecks 關閉時的已知限制，不是這裡邏輯有錯），
