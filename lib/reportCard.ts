@@ -235,7 +235,7 @@ async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache, ign
           .neq('status', '出席'),
         supabaseAdmin
           .from('conduct_events')
-          .select('event_type')
+          .select('event_type, count')
           .eq('student_no', studentNo)
           .gte('event_date', termRow!.term_start_date)
           .lte('event_date', termRow!.term_end_date),
@@ -263,7 +263,7 @@ async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache, ign
     大過: 0,
   };
   ((eventRes.data as any[] | null) ?? []).forEach((r: any) => {
-    if (r.event_type in disciplineCounts) disciplineCounts[r.event_type as (typeof DISCIPLINE_ITEMS)[number]] += 1;
+    if (r.event_type in disciplineCounts) disciplineCounts[r.event_type as (typeof DISCIPLINE_ITEMS)[number]] += Number(r.count ?? 1);
   });
 
   const conductValues = [conductRow?.politeness, conductRow?.dress, conductRow?.service, conductRow?.discipline].filter(

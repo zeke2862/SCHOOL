@@ -1015,18 +1015,26 @@ function AttendanceDisciplinePanel({
           })}
         </View>
 
-        {/* 名次／人數 ＋ 獎懲分數：占 2 格。欄位沿用上面出席／懲獎表的「項目｜上學期｜下學期｜合計」
+        {/* 名次人數 ＋ 獎懲分數：占 2 格。欄位沿用上面出席／懲獎表的「項目｜上學期｜下學期｜合計」
             （寬度是整個右側面板的 10.585% 與 13.14%），直線和底色一路往下。
             左半第三欄沒有「學年名次」這個資料，畫斜線；右半第三欄是兩學期獎懲的平均，
             跟升留級格用的是同一個數字（lib/promotion.ts）。 */}
         <View style={{ ...unitFlex(layout.classSizeFlex, config), flexDirection: 'row', minHeight: 0, borderBottom: BORDER }}>
-          <View style={[styles.cellLeftLabel, { width: '10.585%', paddingHorizontal: 0 }]}>
-            <Text>名次</Text>
-            <Text>人數</Text>
+          {/* 上格名次、下格人數，各占一格（跟左表的科目列同高） */}
+          <View style={{ width: '10.585%' }}>
+            {['名次', '人數'].map((label, row) => (
+              <View key={label} style={[styles.cellLeftLabel, { flex: 1, minHeight: 0, padding: 0, borderBottom: row === 0 ? BORDER : 'none' }]}>
+                <Text>{label}</Text>
+              </View>
+            ))}
           </View>
           {[spring, fall].map((t, i) => (
-            <View key={'rank' + i} style={[styles.cell, { width: '13.14%', paddingHorizontal: 0, backgroundColor: i === 0 ? config.colors.springTermBg : config.colors.fallTermBg }]}>
-              <Text>{t && t.classSize != null ? `${t.classRank ?? '—'}/${t.classSize}` : ''}</Text>
+            <View key={'rank' + i} style={{ width: '13.14%', borderLeft: BORDER, backgroundColor: i === 0 ? config.colors.springTermBg : config.colors.fallTermBg }}>
+              {[t ? t.classRank ?? '—' : '', t?.classSize ?? ''].map((value, row) => (
+                <View key={row} style={{ flex: 1, minHeight: 0, justifyContent: 'center', borderBottom: row === 0 ? BORDER : 'none' }}>
+                  <Text style={{ fontSize: styles.cell.fontSize, textAlign: 'center' }}>{value}</Text>
+                </View>
+              ))}
             </View>
           ))}
           <View style={{ width: '13.14%', borderLeft: BORDER }}>
@@ -1414,20 +1422,10 @@ export function ReportCardDocument({ data, styleConfig }: { data: ReportCardData
       <Page size="A4" orientation="landscape" style={styles.page}>
         <View style={styles.pageInner}>
           <View style={styles.outer}>
+            {/* 標題併成一行：校名、學年度、學期、文件名稱，不再分格 */}
             <View style={styles.headerRow}>
               <View style={styles.schoolName}>
-                <Text>{data.school}</Text>
-              </View>
-              <View style={styles.yearBox}>
-                <Text>
-                  {data.academicYear} {labels.academicYearSuffix}
-                </Text>
-              </View>
-              <View style={styles.termBox}>
-                <Text>{data.currentTerm}</Text>
-              </View>
-              <View style={styles.titleBox}>
-                <Text>{labels.title}</Text>
+                <Text>{`${data.school}　${data.academicYear} ${labels.academicYearSuffix} ${data.currentTerm}　${labels.title}`}</Text>
               </View>
             </View>
             {/* 資訊列：依序 班級／姓名／學號，標籤緊接著內容，三組平均分散在整列 */}

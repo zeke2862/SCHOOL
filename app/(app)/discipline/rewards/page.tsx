@@ -34,7 +34,7 @@ import ErrorBanner from '@/components/ErrorBanner';
 
 const REWARD_TYPES = ['嘉獎', '小功', '大功'] as const;
 const PUNISHMENT_TYPES = ['大過', '小過', '警告'] as const;
-const FALLBACK_POINTS: Record<string, number> = { 嘉獎: 1, 小功: 3, 大功: 9, 警告: -1, 小過: -3, 大過: -9 };
+const FALLBACK_POINTS: Record<string, number> = { 嘉獎: 0.1, 小功: 1, 大功: 2, 警告: -0.1, 小過: -1, 大過: -2 };
 const COUNT_OPTIONS = [1, 2, 3, 4, 5];
 
 type ClassOption = { id: string; label: string };

@@ -247,6 +247,14 @@ export async function fillReportCardXlsx(templateBuffer: Buffer, data: ReportCar
     formula: `IF(N1="上學期","-",IF(K17="","",IF(ROUND(K17+(${bonus}),2)>=60,"升級","留級")))`,
   } as any;
 
+  // ---------- 操行成績：範本原本用舊算法（嘉獎1／小功3／大功9 乘次數），改成加上系統的
+  // 獎懲分（跟 PDF 同一個數字）；四個分項仍由公式平均，老師在 Excel 裡改分項會跟著重算。----------
+  for (const [col, range, term] of [['C', 'C19:D22', data.terms.上學期], ['G', 'G19:H22', data.terms.下學期]] as const) {
+    detail.getCell(`${col}${CONDUCT_OVERALL_ROW}`).value = {
+      formula: `IF(COUNT(${range})=0,"",AVERAGE(${range})+(${Number(term?.disciplineAdjustment ?? 0)}))`,
+    } as any;
+  }
+
   // ---------- 導師評語 ----------
   setCell(detail, REMARK_CELL, data.remark || '');
 
