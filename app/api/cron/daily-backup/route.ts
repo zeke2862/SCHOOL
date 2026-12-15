@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { CLOUD_BACKUP, CLOUD_BACKUP_OFF_MESSAGE } from '@/lib/cloudBackup';
 import { startBackupJob, findResumableJob, stepBackupJob, putState } from '@/lib/backupJob';
 
 // 每日自動備份（Vercel Cron 呼叫，見專案根目錄 vercel.json）。
@@ -33,6 +34,8 @@ export async function GET(req: NextRequest) {
   if (authHeader !== `Bearer ${expected}`) {
     return NextResponse.json({ error: '驗證失敗' }, { status: 401 });
   }
+
+  if (!CLOUD_BACKUP) return NextResponse.json({ success: true, skipped: true, reason: CLOUD_BACKUP_OFF_MESSAGE });
 
   const chain = Math.max(0, Number(new URL(req.url).searchParams.get('chain') ?? 0) || 0);
 

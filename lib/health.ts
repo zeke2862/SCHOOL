@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { CLOUD_BACKUP } from './cloudBackup';
 import { verifyBackup } from './backupVerify';
 import { evaluateHealth, DEFAULT_LIMITS, type Alert, type Level, type Snapshot } from './healthEval';
 import { previewPrune } from './backupRetention';
@@ -34,7 +35,9 @@ export async function runHealthCheck(admin: SupabaseClient, opts: { verify: bool
     /* 連不上就是 null */
   }
 
-  const { data: backups } = await admin.from('backups').select('id, created_at, table_counts').order('created_at', { ascending: false }).limit(2);
+  const { data: backups } = CLOUD_BACKUP
+    ? await admin.from('backups').select('id, created_at, table_counts').order('created_at', { ascending: false }).limit(2)
+    : { data: null };
   const total = (c: Record<string, number | null> | null) => Object.values(c ?? {}).reduce<number>((s, v) => s + (typeof v === 'number' ? v : 0), 0);
   const latest = backups?.[0] ?? null;
   const latestBackup = latest ? { ageHours: (Date.now() - new Date(latest.created_at).getTime()) / 3600000, totalRows: total(latest.table_counts) } : null;
@@ -51,12 +54,12 @@ export async function runHealthCheck(admin: SupabaseClient, opts: { verify: bool
     }
   }
 
-  const verify = opts.verify ? await verifyBackup(admin) : null;
+  const verify = opts.verify && CLOUD_BACKUP ? await verifyBackup(admin) : null;
   const limits = {
     storageBytes: (Number(process.env.STORAGE_LIMIT_MB) || 1024) * MB,
     dbBytes: (Number(process.env.DB_LIMIT_MB) || 500) * MB,
   };
-  const { status, alerts } = evaluateHealth({ snapshot, pingMs, latestBackup, previousBackupTotalRows, verify, liveVsBackup, limits });
+  const { status, alerts } = evaluateHealth({ snapshot, pingMs, latestBackup, previousBackupTotalRows, verify, liveVsBackup, limits, cloudBackupOff: !CLOUD_BACKUP });
 
   let prune: { removeCount: number; freeMB: number } | null = null;
   try {

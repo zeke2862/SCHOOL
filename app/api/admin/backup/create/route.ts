@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
+import { CLOUD_BACKUP, CLOUD_BACKUP_OFF_MESSAGE } from '@/lib/cloudBackup';
 import { startBackupJob, loadJob, stepBackupJob, findResumableJob } from '@/lib/backupJob';
 
 // 【本輪修正，根因已確認】備份原本是「一次請求」把全校所有資料表撈完，資料量
@@ -14,6 +15,7 @@ import { startBackupJob, loadJob, stepBackupJob, findResumableJob } from '@/lib/
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
+  if (!CLOUD_BACKUP) return NextResponse.json({ error: CLOUD_BACKUP_OFF_MESSAGE }, { status: 409 });
   try {
     const authHeader = req.headers.get('authorization');
     const token = authHeader?.replace('Bearer ', '');

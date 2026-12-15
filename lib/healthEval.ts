@@ -24,6 +24,7 @@ export type HealthInput = {
   verify: VerifyResult | null;
   liveVsBackup: { table: string; backup: number; live: number }[];
   limits: { storageBytes: number; dbBytes: number };
+  cloudBackupOff?: boolean; // 備份改存本機時，不再檢查雲端備份新舊
 };
 
 const MB = 1024 * 1024;
@@ -65,7 +66,9 @@ export function evaluateHealth(input: HealthInput): { status: Level; alerts: Ale
     if (bad.length > 0) add('warning', 'slow_queries', `有 ${bad.length} 種查詢平均超過 3 秒（最慢：${bad[0].q.slice(0, 60)}…，平均 ${bad[0].mean_ms} 毫秒、共 ${bad[0].calls} 次）`);
   }
 
-  if (!input.latestBackup) {
+  if (input.cloudBackupOff) {
+    // 雲端不備份：本機排程失敗時由備份電腦跳通知
+  } else if (!input.latestBackup) {
     add('critical', 'backup_missing', '找不到任何備份紀錄');
   } else {
     // 每日備份在 18:00 UTC 開跑，檢查排在 19:00 UTC，正常情況最新備份不到 2 小時；放寬到 30／50 小時以容許偶爾一天沒做完

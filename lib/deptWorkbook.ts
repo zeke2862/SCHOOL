@@ -1,3 +1,4 @@
+import { CLOUD_BACKUP, CLOUD_BACKUP_OFF_MESSAGE } from './cloudBackup';
 import PizZip from 'pizzip';
 import { TABLE_DEFS, type TableDef, type ColDef, type DeptKey } from './deptTableDefs';
 import { COLUMN_LABELS } from './deptColumnLabels';
@@ -680,6 +681,11 @@ export async function runImportPlan(plan: ImportPlan, opts: ImportOptions): Prom
 // 上傳前先自動備份（呼叫既有的分段備份 API）
 // ------------------------------------------------------------
 export async function runBackupBeforeImport(token: string, onProgress?: (msg: string) => void): Promise<void> {
+  // 雲端備份停用時無法從網頁備份，改請操作者確認本機備份是最新的
+  if (!CLOUD_BACKUP) {
+    if (!confirm(`${CLOUD_BACKUP_OFF_MESSAGE}。\n\n接下來會改動資料，請先在備份電腦執行「立即備份」。\n已經備份好了，要繼續嗎？`)) throw new Error('已取消：請先完成本機備份');
+    return;
+  }
   const call = async (payload: Record<string, unknown>) => {
     const res = await fetch('/api/admin/backup/create', {
       method: 'POST',

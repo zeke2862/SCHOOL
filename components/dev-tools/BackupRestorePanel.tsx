@@ -1,5 +1,6 @@
 'use client';
 
+import { CLOUD_BACKUP, CLOUD_BACKUP_OFF_MESSAGE } from '@/lib/cloudBackup';
 import { useEffect, useRef, useState } from 'react';
 import { supabase, getCurrentAppUser } from '@/lib/supabaseClient';
 import ErrorBanner from '@/components/ErrorBanner';
@@ -256,7 +257,7 @@ export default function BackupRestorePanel() {
   return (
     <div>
       <ErrorBanner message={loadError} />
-      {autoBackupStale && (
+      {CLOUD_BACKUP && autoBackupStale && (
         <p style={{ fontSize: 12, color: '#A32D2D', background: '#FBEFE9', padding: 8, borderRadius: 6, marginBottom: 12 }}>
           ⚠ 每日自動備份可能沒有正常執行：
           {latestAuto
@@ -268,7 +269,9 @@ export default function BackupRestorePanel() {
         </p>
       )}
       <p style={{ fontSize: 12, color: 'var(--sub)', marginBottom: 8 }}>
-        系統每天會自動備份一次校務資料（學生、班級、課表、成績、出缺勤...等），也可以在下面手動立即備份。
+        {CLOUD_BACKUP
+          ? '系統每天會自動備份一次校務資料（學生、班級、課表、成績、出缺勤...等），也可以在下面手動立即備份。'
+          : `${CLOUD_BACKUP_OFF_MESSAGE}，每天自動備份一次；下面只列出停用前留在雲端的舊備份。要還原本機備份，請用「上傳備份檔案還原」選擇其中的 JSON 檔。`}
         備份不含登入帳號本身（帳號請到「帳號管理」頁處理），避免還原後造成無法登入的問題。
         出缺勤只備份遲到／曠課／請假等「非出席」紀錄，另外備份「點名完成」紀錄（哪班哪天哪節點過名），檔案只有原本的約 2～3%；還原後畫面顯示完全一樣（沒有紀錄＝出席）。舊的完整備份檔仍可照常還原。
       </p>
@@ -278,13 +281,13 @@ export default function BackupRestorePanel() {
           : '「還原」功能僅系統管理員S本人可以執行；您可以查看與下載備份。'}
       </p>
 
-      <button
+      {CLOUD_BACKUP && <button
         onClick={handleRunBackup}
         disabled={running}
         style={{ padding: '8px 16px', background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: 6, fontSize: 13, marginBottom: 20, marginRight: 8 }}
       >
         {running ? (backupProgress ?? '備份中…') : '立即備份'}
-      </button>
+      </button>}
 
       {isSystemAdminS && (
         <>
