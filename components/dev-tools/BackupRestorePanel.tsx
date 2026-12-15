@@ -358,7 +358,7 @@ export default function BackupRestorePanel() {
             {rows.length === 0 && (
               <tr>
                 <td colSpan={5} style={{ padding: 12, textAlign: 'center', color: 'var(--sub)' }}>
-                  尚無備份紀錄，請先點「立即備份」建立第一筆
+                  {CLOUD_BACKUP ? '尚無備份紀錄，請先點「立即備份」建立第一筆' : '雲端沒有備份；備份存在學校備份電腦的「F:\\校務系統備份」'}
                 </td>
               </tr>
             )}
