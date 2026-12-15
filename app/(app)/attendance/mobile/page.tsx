@@ -530,12 +530,38 @@ export default function MobileAttendancePage() {
     const confirmed = window.confirm(`即將儲存「${selectedEntry.classLabel ?? ''} 第${selectedEntry.period_no}節」：\n\n${summary}\n\n確定要儲存嗎？`);
     if (!confirmed) return;
 
-    const rows = Object.entries(statusMap).map(([student_no, status]) => ({
-      student_no,
-      record_date: date,
-      period_no: selectedEntry.period_no,
-      status,
-    }));
+    // 【只送有變動的學生】原本每按一次儲存就把全班重送一次：如果教師打開這頁之後，
+    // 導師才在別的頁面登記某位學生事假，教師畫面上那位學生仍是「出席」，一按儲存就會
+    // 把導師登記的事假蓋回出席。現在改成只送兩種學生：
+    //   1. 這次在畫面上被改過的（statusMap 跟 savedStatusMap 不一樣）；
+    //   2. 資料庫裡這一節還沒有任何紀錄的（第一次點名時全班照樣寫入「出席」，
+    //      系統才知道這一節點過名）。
+    // 「還沒有紀錄」是在按下儲存的當下重新查一次，不用頁面剛打開時的舊資料，
+    // 所以別人在這段時間登記過的學生不會被覆蓋。
+    const { data: freshRows, error: freshErr } = await supabase
+      .from('attendance')
+      .select('student_no')
+      .eq('record_date', date)
+      .eq('period_no', selectedEntry.period_no)
+      .in('student_no', Object.keys(statusMap));
+    if (freshErr) {
+      alert('儲存失敗：' + freshErr.message);
+      return;
+    }
+    const alreadySaved = new Set((freshRows ?? []).map((r: any) => r.student_no));
+    const rows = Object.entries(statusMap)
+      .filter(([student_no, status]) => status !== savedStatusMap[student_no] || !alreadySaved.has(student_no))
+      .map(([student_no, status]) => ({
+        student_no,
+        record_date: date,
+        period_no: selectedEntry.period_no,
+        status,
+      }));
+    if (rows.length === 0) {
+      alert('已儲存（這一節沒有新的變更）');
+      setSavedStatusMap(statusMap);
+      return;
+    }
     const { error } = await supabase.from('attendance').upsert(rows, {
       onConflict: 'student_no,record_date,period_no',
     });
