@@ -478,7 +478,7 @@ export async function uploadAppointmentLetterSheet(rowsRaw: any[][], category: L
         category,
         seq_no: toIntOrNull(r[0]),
         name,
-        term_no: toIntOrNull(r[2]),
+        term_no: toIntOrNull(r[2]) ?? (category === '自聘教師聘書' ? 1 : null), // 自聘教師聘書沒填聘期就自動帶 1 年
         start_date: rawStart ?? defaults?.start_date ?? null,
         end_date: rawEnd ?? defaults?.end_date ?? null,
         issued_date: category === '自聘教師聘書' ? toDateOrNull(r[5]) : null,

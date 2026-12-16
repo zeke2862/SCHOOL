@@ -447,8 +447,10 @@ function ServiceCertForm({
 // lib/teacherLetters.ts 的 defaultTermDatesForCategory()（批次上傳沒填起迄時也是用同一套），
 // 這裡的 applyDefaultTermDates 只在起迄都沒填時套用預設值，不會覆蓋已填的資料。
 function applyDefaultTermDates(row: MergedAppointmentRow): MergedAppointmentRow {
-  if (row.start_date || row.end_date) return { ...row };
-  return { ...row, ...defaultTermDatesForCategory(row.category) };
+  // 自聘教師聘書的聘期沒填時自動帶「1 年」（對照原始 Excel 自聘教師資料的聘期預設 1）
+  const withTerm = row.category === '自聘教師聘書' && row.term_no == null ? { ...row, term_no: 1 } : { ...row };
+  if (row.start_date || row.end_date) return withTerm;
+  return { ...withTerm, ...defaultTermDatesForCategory(row.category) };
 }
 
 function PrintSection({ userId }: { userId: string | null }) {
