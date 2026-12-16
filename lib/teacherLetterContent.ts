@@ -33,16 +33,12 @@ export function fmtDateZh(d: string | null | undefined): string {
   return `${y}年${m}月${day}日`;
 }
 
-/** 民國年轉中文：115 → 一百十五、100 → 一百、105 → 一百零五 */
+/** 民國年逐字轉中文（與「公元二〇二六年」同一種寫法）：115 → 一一五、100 → 一〇〇 */
 function rocYearZh(n: number): string {
-  if (n < 100) return toChineseNumber(n);
-  const rest = n - 100;
-  if (rest === 0) return '一百';
-  if (rest < 10) return '一百零' + toChineseNumber(rest);
-  return '一百' + toChineseNumber(rest);
+  return String(n).split('').map((c) => (c === '0' ? '〇' : CHINESE_DIGITS[parseInt(c, 10)])).join('');
 }
 
-/** 中華民國曆（全部用文字）：2026-12-16 → 中華民國一百十五年十二月十六日（證明書最下面的印製日期使用） */
+/** 中華民國曆（全部用文字）：2026-12-16 → 中華民國一一五年十二月十六日（證明書最下面的印製日期使用） */
 export function fmtRocDateZh(d: string | null | undefined): string {
   if (!d) return '';
   const [y, m, day] = d.split('-').map((x) => parseInt(x, 10));
