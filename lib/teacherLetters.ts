@@ -535,9 +535,25 @@ export async function saveServiceCertRow(row: ServiceCertRow, createdBy?: string
 
 /* -------------------- 聘用結果按鈕：續聘／解聘／新聘（自動更新相關欄位） -------------------- */
 
-export type RenewalDecision = '續聘' | '解聘' | '新聘';
+export type RenewalDecision = '續聘' | '不續聘' | '解聘' | '新聘';
 
-/** 解聘生效日的預設值：目前這一聘期的結束日（每年 4/30）。 */
+export function localTodayStr(now = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+/** 最後一段任職的離職日期（沒有任何任職日期回傳 null；最後一段還沒填離職日回傳 null） */
+export function lastSegmentEnd(r: Pick<ServiceCertRow, 'start_date_1' | 'end_date_1' | 'start_date_2' | 'end_date_2' | 'start_date_3' | 'end_date_3'>): string | null {
+  return r.start_date_3 ? r.end_date_3 : r.start_date_2 ? r.end_date_2 : r.start_date_1 ? r.end_date_1 : null;
+}
+
+/** 「不續聘」到了離職日期才生效：聘用結果不續聘、尚未標示離職、最後一段離職日期已到（≤今天）。 */
+export function isDueResignation(r: ServiceCertRow, today = localTodayStr()): boolean {
+  if (r.resigned || r.renewal_status !== '不續聘') return false;
+  const end = lastSegmentEnd(r);
+  return !!end && end <= today;
+}
+
+/** 不續聘生效日的預設值：目前這一聘期的結束日（每年 4/30）。解聘是立即生效，預設今天。 */
 export function defaultDismissDate(now = new Date()): string {
   const y = now.getMonth() + 1 >= 5 ? now.getFullYear() + 1 : now.getFullYear();
   return `${y}-04-30`;
@@ -550,8 +566,10 @@ export function defaultRehireDate(now = new Date()): string {
 }
 
 /** 依聘用結果決定，算出這位教師需要連動更新的欄位（不寫資料庫，純計算，方便檢查）：
- *  - 續聘：聘用結果＝已發聘，確保為在職。
- *  - 解聘：聘用結果＝不續聘、勾選離職，並把目前還沒結束的那一段任職補上離職日期（date）。
+ *  - 續聘：聘用結果＝已發聘，確保為在職；若先前設過「不續聘」且離職日還沒到，清除那個預定離職日。
+ *  - 不續聘：聘用結果＝不續聘，把目前還沒結束的那一段任職補上預定離職日期（date）；
+ *    日期到了才轉為離職（見 isDueResignation），日期已經是今天或過去則等同立即離職。
+ *  - 解聘：立即生效——聘用結果＝不續聘、勾選離職，目前還沒結束的那一段任職補上離職日期（date，預設今天）。
  *  - 新聘：離職者回聘——在第一個空的任職期間欄位（第2、3段）填入起聘日期（date），
  *    取消離職勾選、聘用結果＝已發聘。三段任職期間都用完時回傳錯誤。
  *  聘書名單、在職年資、離職證明書都是從這幾個欄位算出來的，所以更新後自動跟著變。
@@ -561,12 +579,18 @@ export function applyRenewalDecision(row: ServiceCertRow, decision: RenewalDecis
   const lastSeg = next.start_date_3 ? 3 : next.start_date_2 ? 2 : next.start_date_1 ? 1 : 0;
   const getEnd = (i: number) => (i === 1 ? next.end_date_1 : i === 2 ? next.end_date_2 : next.end_date_3);
   if (decision === '續聘') {
+    // 取消先前設定、還沒到期的「不續聘」預定離職日
+    if (!next.resigned && row.renewal_status === '不續聘' && lastSeg > 0 && getEnd(lastSeg)) {
+      if (lastSeg === 1) next.end_date_1 = null;
+      else if (lastSeg === 2) next.end_date_2 = null;
+      else next.end_date_3 = null;
+    }
     next.renewal_status = '已發聘';
     next.resigned = false;
     return { row: next };
   }
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: '日期格式要是 YYYY-MM-DD，例如 2027-04-30' };
-  if (decision === '解聘') {
+  if (decision === '解聘' || decision === '不續聘') {
     if (lastSeg > 0 && !getEnd(lastSeg)) {
       const start = (lastSeg === 1 ? next.start_date_1 : lastSeg === 2 ? next.start_date_2 : next.start_date_3) as string;
       if (date < start) return { error: '離職日期不能早於起聘日期（' + start + '）' };
@@ -575,7 +599,8 @@ export function applyRenewalDecision(row: ServiceCertRow, decision: RenewalDecis
       else next.end_date_3 = date;
     }
     next.renewal_status = '不續聘';
-    next.resigned = true;
+    // 解聘立即離職；不續聘要等離職日期到（今天或過去才立即離職）
+    next.resigned = decision === '解聘' || date <= localTodayStr();
     return { row: next };
   }
   // 新聘
@@ -597,7 +622,15 @@ export async function deleteServiceCertRow(id: string): Promise<{ error?: string
 
 export async function listServiceCertRows(): Promise<ServiceCertRow[]> {
   const { data } = await supabase.from('teacher_service_certificates').select('*').order('seq_no', { nullsFirst: true });
-  return (data as ServiceCertRow[]) ?? [];
+  const rows = (data as ServiceCertRow[]) ?? [];
+  // 「不續聘」的離職日期到了就自動轉為離職（不需要排程：讀取時順便判斷，並盡量把結果寫回資料庫）
+  for (const r of rows) {
+    if (isDueResignation(r)) {
+      r.resigned = true;
+      if (r.id) await supabase.from('teacher_service_certificates').update({ resigned: true, updated_at: new Date().toISOString() }).eq('id', r.id);
+    }
+  }
+  return rows;
 }
 
 /* -------------------- 3. 列印樣本 -------------------- */

@@ -10,6 +10,8 @@ import {
   RENEWAL_STATUSES,
   applyRenewalDecision,
   defaultDismissDate,
+  lastSegmentEnd,
+  localTodayStr,
   defaultRehireDate,
   type RenewalDecision,
   RenewalStatus,
@@ -270,7 +272,11 @@ function ServiceCertSection({ userId }: { userId: string | null }) {
   async function handleRenewal(r: ServiceCertRow, decision: RenewalDecision) {
     let date: string | undefined;
     if (decision === '解聘') {
-      const input = window.prompt(`${r.name} 解聘：請輸入離職日期（YYYY-MM-DD）`, defaultDismissDate());
+      const input = window.prompt(`${r.name} 解聘（立即生效）：請輸入離職日期（YYYY-MM-DD）`, localTodayStr());
+      if (input === null) return;
+      date = input.trim();
+    } else if (decision === '不續聘') {
+      const input = window.prompt(`${r.name} 不續聘：請輸入預定離職日期，日期到了才生效（YYYY-MM-DD）`, defaultDismissDate());
       if (input === null) return;
       date = input.trim();
     } else if (decision === '新聘') {
@@ -283,7 +289,7 @@ function ServiceCertSection({ userId }: { userId: string | null }) {
       alert(error ?? '無法更新');
       return;
     }
-    const summary = decision === '續聘' ? '聘用結果改為「已發聘」' : decision === '解聘' ? `聘用結果改為「不續聘」、標示離職，離職日期 ${date}` : `重新在職，起聘日期 ${date}，聘用結果改為「已發聘」`;
+    const summary = decision === '續聘' ? '聘用結果改為「已發聘」（若有尚未生效的不續聘預定離職日，一併取消）' : decision === '不續聘' ? `聘用結果改為「不續聘」，預定離職日期 ${date}（日期到了才轉為離職）` : decision === '解聘' ? `聘用結果改為「不續聘」、標示離職，離職日期 ${date}` : `重新在職，起聘日期 ${date}，聘用結果改為「已發聘」`;
     if (!confirm(`${r.name}：${decision}\n將會${summary}。確定嗎？`)) return;
     const { error: saveError } = await saveServiceCertRow(row, userId);
     if (saveError) {
@@ -365,7 +371,7 @@ function ServiceCertSection({ userId }: { userId: string | null }) {
                           onClick={() => setRenewalOpenId(renewalOpenId === r.id ? null : (r.id ?? null))}
                           style={{ fontSize: 12, cursor: 'pointer', padding: '2px 8px', color: 'inherit' }}
                         >
-                          {r.resigned ? '離職' : r.renewal_status}
+                          {r.resigned ? '離職' : r.renewal_status === '不續聘' ? `不續聘（${lastSegmentEnd(r) ?? '未設日期'} 止）` : r.renewal_status}
                         </button>
                         {renewalOpenId === r.id && (
                           <div style={{ marginTop: 4, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
@@ -374,6 +380,7 @@ function ServiceCertSection({ userId }: { userId: string | null }) {
                             ) : (
                               <>
                                 <button type="button" onClick={() => handleRenewal(r, '續聘')} style={{ fontSize: 12, cursor: 'pointer' }}>續聘</button>
+                                <button type="button" onClick={() => handleRenewal(r, '不續聘')} style={{ fontSize: 12, cursor: 'pointer' }}>不續聘</button>
                                 <button type="button" onClick={() => handleRenewal(r, '解聘')} style={{ fontSize: 12, cursor: 'pointer' }}>解聘</button>
                               </>
                             )}
