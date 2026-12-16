@@ -24,22 +24,49 @@ type TermRecord = {
 // 而是用 enrollments.student_no 這個真正的外鍵一路 join 過去，
 // 所以不會出現舊系統「個人歷年成績表」裡那種大量 #N/A 的狀況。
 export default function HistoryQueryPage() {
+  const [keyword, setKeyword] = useState('');
   const [studentNo, setStudentNo] = useState('');
   const [studentName, setStudentName] = useState('');
+  const [candidates, setCandidates] = useState<{ student_no: string; name: string }[]>([]);
   const [records, setRecords] = useState<TermRecord[]>([]);
   const [searched, setSearched] = useState(false);
   const { caps } = useCaps();
+  // 教務處／訓導處／管理員看得到全校；其他人（導師、任課老師）只看得到自己班上或任教的學生，
+  // 查不到時多半是「沒有權限」而不是「真的沒有紀錄」，所以要分開提示。
+  const fullAccess = !!caps && (caps.academic || caps.discipline);
   const subjectOnly = !!caps && caps.teacherLike && !caps.homeroom && !caps.academic && !caps.discipline;
 
+  // 輸入的內容可以是學號或姓名：全是數字就當學號查；否則用姓名（部分相符）找學生，
+  // 找到一位就直接顯示，找到多位就先列出來讓使用者點選（不一定每位學生都有人記得學號）。
   async function handleSearch() {
+    const kw = keyword.trim();
+    setCandidates([]);
+    setRecords([]);
+    setStudentNo('');
+    setStudentName('');
     setSearched(true);
-    const { data: student } = await supabase.from('students').select('name').eq('student_no', studentNo).maybeSingle();
+    if (!kw) return;
+    if (/^\d+$/.test(kw)) {
+      await loadHistory(kw);
+      return;
+    }
+    const safe = kw.replace(/[%,()]/g, '');
+    const { data: found } = await supabase.from('students').select('student_no, name').ilike('name', `%${safe}%`).order('student_no').limit(30);
+    const list = (found ?? []) as { student_no: string; name: string }[];
+    if (list.length === 1) await loadHistory(list[0].student_no);
+    else setCandidates(list);
+  }
+
+  async function loadHistory(no: string) {
+    setCandidates([]);
+    setStudentNo(no);
+    const { data: student } = await supabase.from('students').select('name').eq('student_no', no).maybeSingle();
     setStudentName(student?.name ?? '');
 
     const { data: enrollRows } = await supabase
       .from('enrollments')
       .select('id, term, classes(academic_year, class_name, grade_level)')
-      .eq('student_no', studentNo)
+      .eq('student_no', no)
       .order('id');
 
     const results: TermRecord[] = [];
@@ -86,9 +113,10 @@ export default function HistoryQueryPage() {
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
         <input
-          placeholder="輸入學號"
-          value={studentNo}
-          onChange={(e) => setStudentNo(e.target.value)}
+          placeholder="輸入學號或姓名"
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
           style={{ padding: 8, flex: 1 }}
         />
         <button onClick={handleSearch} style={{ padding: '8px 16px', background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: 6 }}>
@@ -100,7 +128,28 @@ export default function HistoryQueryPage() {
         <p style={{ fontSize: 12, color: 'var(--sub)' }}>導師可查詢「目前班上學生」過去所有學期（包含上一個年級）的各科期中、期末、平時分、總分與班排名。</p>
       )}
       {subjectOnly && <p style={{ fontSize: 12, color: 'var(--sub)' }}>任課教師可查詢「目前正在教的學生」在您任教的同一科目的歷年成績。</p>}
-      {searched && records.length === 0 && <p style={{ fontSize: 13, color: 'var(--sub)' }}>查無此學號的歷年紀錄。</p>}
+      {candidates.length > 1 && (
+        <div style={{ marginBottom: 16 }}>
+          <p style={{ fontSize: 13, color: 'var(--sub)', marginBottom: 6 }}>找到 {candidates.length} 位符合的學生，請點選要查詢的人：</p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            {candidates.map((c) => (
+              <button key={c.student_no} onClick={() => loadHistory(c.student_no)}
+                style={{ padding: '6px 12px', border: '1px solid var(--line)', borderRadius: 6, background: '#fff', cursor: 'pointer', fontSize: 13 }}>
+                {c.name}（{c.student_no}）
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {searched && records.length === 0 && candidates.length <= 1 && keyword.trim() !== '' && (
+        <p style={{ fontSize: 13, color: 'var(--sub)' }}>
+          {!fullAccess
+            ? '無相關查詢權限'
+            : studentNo || /^\d+$/.test(keyword.trim())
+              ? '查無此學生的歷年紀錄。'
+              : '查無符合此姓名的學生。'}
+        </p>
+      )}
 
       {records.length > 0 && (
         <>
