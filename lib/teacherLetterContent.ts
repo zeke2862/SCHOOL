@@ -25,6 +25,14 @@ export function fmtDate(d: string | null | undefined): string {
   return `${y}/${m}/${day}`;
 }
 
+/** 中華民國曆：2027-05-01 → 民國116年5月1日（自聘教師聘書使用） */
+export function fmtRocDate(d: string | null | undefined): string {
+  if (!d) return '';
+  const [y, m, day] = d.split('-').map((x) => parseInt(x, 10));
+  if (!y || !m || !day) return d;
+  return `中華民國${y - 1911}年${m}月${day}日`;
+}
+
 export type CertificateContent = {
   schoolTitle: string;
   principalName: string;
@@ -110,11 +118,12 @@ export function buildAppointmentContent(row: MergedAppointmentRow, settings: Tea
     name: row.name,
     genderTitle,
     positionLine,
-    startDateLabel: fmtDate(row.start_date),
-    endDateLabel: fmtDate(row.end_date),
+    // 自聘教師聘書使用中華民國曆；當年教師聘書維持西元
+    startDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(row.start_date) : fmtDate(row.start_date),
+    endDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(row.end_date) : fmtDate(row.end_date),
     closingLine1: '泰國清萊雲南會館',
     closingLine2: '附屬美賽華雲學校',
     signatureLine,
-    issueDateLabel: fmtDate(issueDate),
+    issueDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(issueDate) : fmtDate(issueDate),
   };
 }
