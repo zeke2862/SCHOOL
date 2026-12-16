@@ -33,7 +33,24 @@ export function fmtDateZh(d: string | null | undefined): string {
   return `${y}年${m}月${day}日`;
 }
 
-/** 中華民國曆：2027-05-01 → 民國116年5月1日（自聘教師聘書使用） */
+/** 民國年轉中文：115 → 一百十五、100 → 一百、105 → 一百零五 */
+function rocYearZh(n: number): string {
+  if (n < 100) return toChineseNumber(n);
+  const rest = n - 100;
+  if (rest === 0) return '一百';
+  if (rest < 10) return '一百零' + toChineseNumber(rest);
+  return '一百' + toChineseNumber(rest);
+}
+
+/** 中華民國曆（全部用文字）：2026-12-16 → 中華民國一百十五年十二月十六日（證明書最下面的印製日期使用） */
+export function fmtRocDateZh(d: string | null | undefined): string {
+  if (!d) return '';
+  const [y, m, day] = d.split('-').map((x) => parseInt(x, 10));
+  if (!y || !m || !day) return d;
+  return `中華民國${rocYearZh(y - 1911)}年${toChineseNumber(m)}月${toChineseNumber(day)}日`;
+}
+
+/** 中華民國曆：2027-05-01 → 民國116年5月1日（目前沒有文件使用，保留備用） */
 export function fmtRocDate(d: string | null | undefined): string {
   if (!d) return '';
   const [y, m, day] = d.split('-').map((x) => parseInt(x, 10));
@@ -92,7 +109,7 @@ export function buildCertificateContent(cert: ServiceCertRow, settings: TeacherL
     note: cert.resigned ? '本證書旨在證明該員曾在本校服務' : '本證書旨在證明該員在本校服務',
     phone: settings.phone,
     address: settings.address,
-    issueDateLabel: fmtRocDate(calcDate.toISOString().slice(0, 10)),
+    issueDateLabel: fmtRocDateZh(calcDate.toISOString().slice(0, 10)),
   };
 }
 
@@ -135,12 +152,12 @@ export function buildAppointmentContent(row: MergedAppointmentRow, settings: Tea
     name: row.name,
     genderTitle,
     positionLine,
-    // 自聘教師聘書使用中華民國曆；當年教師聘書用「公元二〇二六年十一月三日」
-    startDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(row.start_date) : fmtGongyuanZh(row.start_date),
-    endDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(row.end_date) : fmtGongyuanZh(row.end_date),
+    // 自聘／當年教師聘書的日期一律寫成「公元二〇二六年十一月三日」
+    startDateLabel: fmtGongyuanZh(row.start_date),
+    endDateLabel: fmtGongyuanZh(row.end_date),
     closingLine1: '泰國清萊雲南會館',
     closingLine2: '附屬美賽華雲學校',
     signatureLine,
-    issueDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(issueDate) : fmtGongyuanZh(issueDate),
+    issueDateLabel: fmtGongyuanZh(issueDate),
   };
 }
