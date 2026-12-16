@@ -79,8 +79,6 @@ function fullMonthsBetween(start: Date, end: Date): number {
   if (end.getDate() < start.getDate()) months -= 1;
   return Math.max(months, 0);
 }
-function datedifY(start: Date, end: Date) { return Math.floor(fullMonthsBetween(start, end) / 12); }
-function datedifYM(start: Date, end: Date) { return fullMonthsBetween(start, end) % 12; }
 function datedifMD(start: Date, end: Date) {
   const months = fullMonthsBetween(start, end);
   const anchor = new Date(start.getFullYear(), start.getMonth() + months, start.getDate());
@@ -114,15 +112,20 @@ export function computeServiceDuration(
     const [s, e] = raw[i];
     if (!s) continue;
     const nextStart = raw.slice(i + 1).find(([ns]) => ns)?.[0] ?? null;
-    segs.push([s, e ?? nextStart ?? calcDate]);
+    // 有填離職日期的那一段，離職當天也算在職（原始 Excel 的提醒就是「計算日期需比結算日多一天」），
+    // 所以結束日往後推一天再算——例如 2020/5/1~2021/4/30 才會是整整 1 年，而不是 11個月29日。
+    // 沒填離職日期的接到下一段任職日期／計算日期，本來就是「到那天為止」，不用再加。
+    const endExclusive = e ? new Date(e.getFullYear(), e.getMonth(), e.getDate() + 1) : (nextStart ?? calcDate);
+    segs.push([s, endExclusive]);
   }
-  const ySum = segs.reduce((a, [s, e]) => a + datedifY(s, e), 0);
-  const ymSum = segs.reduce((a, [s, e]) => a + datedifYM(s, e), 0);
+  // 【2026-12 修正】原本「年＝各段年數加總＋（月數加總>11 就加 1）」只會進位一次，三段加起來月數
+  // 超過 23 時會出現「1年 22個月」這種結果；改成先把所有月數加總，再統一 12 個月進位成 1 年，
+  // 日數加總超過 30 日的進位方式（每 31 日算 1 個月）維持原始公式。
   const mdSum = segs.reduce((a, [s, e]) => a + datedifMD(s, e), 0);
-
-  const years = ySum + (ymSum > 11 ? 1 : 0);
-  const monthsBase = ymSum - (ymSum > 11 ? 12 : 0);
-  const months = mdSum > 30 ? monthsBase + Math.floor(mdSum / 31) : monthsBase;
+  const totalMonths =
+    segs.reduce((a, [s, e]) => a + fullMonthsBetween(s, e), 0) + (mdSum > 30 ? Math.floor(mdSum / 31) : 0);
+  const years = Math.floor(totalMonths / 12);
+  const months = totalMonths % 12;
   const days = mdSum > 30 ? mdSum % 31 : mdSum;
   return { years, months, days, label: `共 ${years}年 ${months}個月 ${days}日` };
 }

@@ -25,6 +25,14 @@ export function fmtDate(d: string | null | undefined): string {
   return `${y}/${m}/${day}`;
 }
 
+/** 西元年月日：2016-02-27 → 2016年2月27日（證明書的出生年月日、任職起訖使用，不用斜線） */
+export function fmtDateZh(d: string | null | undefined): string {
+  if (!d) return '';
+  const [y, m, day] = d.split('-').map((x) => parseInt(x, 10));
+  if (!y || !m || !day) return d;
+  return `${y}年${m}月${day}日`;
+}
+
 /** 中華民國曆：2027-05-01 → 民國116年5月1日（自聘教師聘書使用） */
 export function fmtRocDate(d: string | null | undefined): string {
   if (!d) return '';
@@ -64,16 +72,16 @@ export type CertificateContent = {
 export function buildCertificateContent(cert: ServiceCertRow, settings: TeacherLetterSettings, calcDate: Date): CertificateContent {
   const duration = computeServiceDuration(cert, calcDate);
   const segments: { start: string; end: string }[] = [];
-  if (cert.start_date_1) segments.push({ start: fmtDate(cert.start_date_1), end: cert.end_date_1 ? fmtDate(cert.end_date_1) : '至今' });
-  if (cert.start_date_2) segments.push({ start: fmtDate(cert.start_date_2), end: cert.end_date_2 ? fmtDate(cert.end_date_2) : '至今' });
-  if (cert.start_date_3) segments.push({ start: fmtDate(cert.start_date_3), end: cert.end_date_3 ? fmtDate(cert.end_date_3) : '至今' });
+  if (cert.start_date_1) segments.push({ start: fmtDateZh(cert.start_date_1), end: cert.end_date_1 ? fmtDateZh(cert.end_date_1) : '至今' });
+  if (cert.start_date_2) segments.push({ start: fmtDateZh(cert.start_date_2), end: cert.end_date_2 ? fmtDateZh(cert.end_date_2) : '至今' });
+  if (cert.start_date_3) segments.push({ start: fmtDateZh(cert.start_date_3), end: cert.end_date_3 ? fmtDateZh(cert.end_date_3) : '至今' });
 
   return {
     // 已離職（歷年教師資料勾選離職）印「離職證明書」，仍在職印「在職證明書」
     schoolTitle: `${settings.school_name_zh}${cert.resigned ? '離職' : '在職'}證明書`,
     principalName: settings.principal_name,
     name: cert.name,
-    birthDate: fmtDate(cert.birth_date),
+    birthDate: fmtDateZh(cert.birth_date),
     gender: cert.gender ?? '',
     nationality: cert.nationality ?? '',
     department: cert.department ?? '',

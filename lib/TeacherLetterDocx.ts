@@ -48,10 +48,10 @@ export async function buildCertificateDocxBlob(data: CertificateContent): Promis
     new TableRow({ children: [cell('性別', { width: L }), cell(data.gender, { width: V }), cell('國籍', { width: L }), cell(data.nationality, { width: V })] }),
     new TableRow({ children: [cell('服務部門', { width: L }), cell(data.department, { width: V }), cell('擔任職務', { width: L }), cell(data.title, { width: V })] }),
     new TableRow({
-      children: [cell('任職\n起訖時間', { width: L, rowSpan: 4 }), cell('自', { width: V }), cell('起 至', { width: L }), cell('止', { width: V })],
+      children: [cell('任職\n起訖時間', { width: L, rowSpan: 5 }), cell('自', { width: V }), cell('起 至', { width: L }), cell('止', { width: V })],
     }),
     ...segs.map((s) => new TableRow({ children: [cell(s.start, { width: V }), cell('', { width: L }), cell(s.end, { width: V })] })),
-    new TableRow({ children: [cell('', { width: L }), cell(`${data.serviceDurationLabel}　${data.employmentStatusLabel}`, { width: V * 2 + L, span: 3, align: AlignmentType.LEFT })] }),
+    new TableRow({ children: [cell(`${data.serviceDurationLabel}　${data.employmentStatusLabel}`, { width: V * 2 + L, span: 3 })] }),
     new TableRow({
       height: { value: 3200, rule: 'atLeast' as any },
       children: [cell('備註', { width: L }), new TableCell({ width: { size: V * 2 + L, type: WidthType.DXA }, columnSpan: 3, children: [new Paragraph({ spacing: { before: 100 }, children: [t(data.note, 28)] })] })],

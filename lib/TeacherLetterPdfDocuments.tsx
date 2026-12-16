@@ -67,33 +67,31 @@ export function CertificateDocument({ data }: { data: CertificateContent }) {
             <Cell style={cert.val}>{data.title}</Cell>
           </View>
 
-          {/* 任職起訖時間：左側合併標題格 + 右側 自／起至／止 三欄 */}
+          {/* 任職起訖時間：左側標題格縱向合併 5 列（標題列＋3 段＋年資），右側欄寬與上方四欄完全對齊
+              （標籤 90／值 flex／標籤 90／值 flex）。對照原表 A6:A11 合併、B11:D11 合併。 */}
           <View style={cert.row}>
-            <View style={[cert.cell, cert.label, { height: segRowH * 4 }]}>
+            <View style={[cert.cell, cert.label, { height: segRowH * 5 }]}>
               <Text style={{ textAlign: 'center' }}>任職{'\n'}起訖時間</Text>
             </View>
             <View style={{ flex: 1 }}>
               <View style={cert.row}>
-                <Cell style={{ flex: 1, height: segRowH }}>自</Cell>
-                <Cell style={{ width: 70, height: segRowH }}>起 至</Cell>
-                <Cell style={{ flex: 1, height: segRowH }}>止</Cell>
+                <Cell style={[cert.val, { height: segRowH }]}>自</Cell>
+                <Cell style={[cert.label, { height: segRowH }]}>起 至</Cell>
+                <Cell style={[cert.val, { height: segRowH }]}>止</Cell>
               </View>
               {segs.map((s, i) => (
                 <View key={i} style={cert.row}>
-                  <Cell style={{ flex: 1, height: segRowH }}>{s.start}</Cell>
-                  <Cell style={{ width: 70, height: segRowH }}>{''}</Cell>
-                  <Cell style={{ flex: 1, height: segRowH }}>{s.end}</Cell>
+                  <Cell style={[cert.val, { height: segRowH }]}>{s.start}</Cell>
+                  <Cell style={[cert.label, { height: segRowH }]}>{''}</Cell>
+                  <Cell style={[cert.val, { height: segRowH }]}>{s.end}</Cell>
                 </View>
               ))}
+              <View style={cert.row}>
+                <Cell style={{ flex: 1, height: segRowH }}>{`${data.serviceDurationLabel}　${data.employmentStatusLabel}`}</Cell>
+              </View>
             </View>
           </View>
 
-          <View style={cert.row}>
-            <Cell style={cert.label}>{''}</Cell>
-            <View style={[cert.cell, { flex: 1 }]}>
-              <Text style={{ textAlign: 'left' }}>{data.serviceDurationLabel}　{data.employmentStatusLabel}</Text>
-            </View>
-          </View>
           <View style={cert.row}>
             <Cell style={cert.label}>備註</Cell>
             <View style={[cert.cell, { flex: 1, height: 200, justifyContent: 'flex-start' }]}>
