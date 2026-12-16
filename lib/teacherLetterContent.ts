@@ -18,6 +18,19 @@ export function toChineseNumber(n: number): string {
   return String(n);
 }
 
+/** 阿拉伯數字與中文字之間補一個空格（例如「2016年2月27日」→「2016 年 2 月 27 日」）；
+ *  已經有空格的地方不會重複加，中文數字（二〇二六）不受影響。對內容物件裡所有文字欄位（含陣列、巢狀物件）生效。 */
+export function spaceDigits<T>(v: T): T {
+  if (typeof v === 'string') {
+    return v.replace(/([0-9])(?=[\u3400-\u9fff])/g, '$1 ').replace(/([\u3400-\u9fff])(?=[0-9])/g, '$1 ') as unknown as T;
+  }
+  if (Array.isArray(v)) return v.map((x) => spaceDigits(x)) as unknown as T;
+  if (v && typeof v === 'object') {
+    return Object.fromEntries(Object.entries(v as object).map(([k, x]) => [k, spaceDigits(x)])) as T;
+  }
+  return v;
+}
+
 export function fmtDate(d: string | null | undefined): string {
   if (!d) return '';
   const [y, m, day] = d.split('-').map((x) => parseInt(x, 10));
@@ -89,7 +102,7 @@ export function buildCertificateContent(cert: ServiceCertRow, settings: TeacherL
   if (cert.start_date_2) segments.push({ start: fmtDateZh(cert.start_date_2), end: cert.end_date_2 ? fmtDateZh(cert.end_date_2) : '至今' });
   if (cert.start_date_3) segments.push({ start: fmtDateZh(cert.start_date_3), end: cert.end_date_3 ? fmtDateZh(cert.end_date_3) : '至今' });
 
-  return {
+  return spaceDigits({
     // 已離職（歷年教師資料勾選離職）印「離職證明書」，仍在職印「在職證明書」
     schoolTitle: `${settings.school_name_zh}${cert.resigned ? '離職' : '在職'}證明書`,
     principalName: settings.principal_name,
@@ -106,7 +119,7 @@ export function buildCertificateContent(cert: ServiceCertRow, settings: TeacherL
     phone: settings.phone,
     address: settings.address,
     issueDateLabel: fmtRocDateZh(calcDate.toISOString().slice(0, 10)),
-  };
+  });
 }
 
 /** 聘期年數沒填時，由起迄日期推算（例如 2027/5/1~2029/4/30 → 2 年）；日期不全就回傳 null。 */
@@ -157,7 +170,7 @@ export function buildAppointmentContent(row: MergedAppointmentRow, settings: Tea
   const isPrincipalHerself = !!settings.principal_name && row.name === settings.principal_name;
   const signatureLine = isPrincipalHerself && settings.chairman_name ? `董事長 ${settings.chairman_name}` : `校長  ${settings.principal_name}`;
   const issueDate = appointmentIssueDate(row, calcDate);
-  return {
+  return spaceDigits({
     category: row.category,
     name: row.name,
     genderTitle,
@@ -169,5 +182,5 @@ export function buildAppointmentContent(row: MergedAppointmentRow, settings: Tea
     closingLine2: '附屬美賽華雲學校',
     signatureLine,
     issueDateLabel: fmtGongyuanZh(issueDate),
-  };
+  });
 }
