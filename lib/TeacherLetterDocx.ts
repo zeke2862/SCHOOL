@@ -1,6 +1,6 @@
 import {
   Document, Packer, Paragraph, TextRun, AlignmentType, ImageRun, Table, TableRow, TableCell, WidthType,
-  VerticalAlign, HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, TextWrappingType,
+  VerticalAlign, BorderStyle, HorizontalPositionRelativeFrom, VerticalPositionRelativeFrom, TextWrappingType,
 } from 'docx';
 import { CertificateContent, AppointmentContent } from './teacherLetterContent';
 
@@ -33,6 +33,28 @@ function cell(text: string, opts: { width: number; span?: number; rowSpan?: numb
   });
 }
 
+const NO_BORDER = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+const DOT = { style: BorderStyle.DOTTED, size: 6, color: '000000' };
+const NO_BORDERS = { top: NO_BORDER, bottom: NO_BORDER, left: NO_BORDER, right: NO_BORDER };
+const DOT_BORDERS = { top: DOT, bottom: DOT, left: DOT, right: DOT };
+
+/** 蓋章處：大章（居中偏左）、小章（靠右、較小），對照原表備註下方的兩個虛線框 */
+function stampTable() {
+  const blank = (w: number, rowSpan?: number) =>
+    new TableCell({ width: { size: w, type: WidthType.DXA }, rowSpan, borders: NO_BORDERS, children: [new Paragraph('')] });
+  const box = (w: number, label: string, rowSpan?: number) =>
+    new TableCell({ width: { size: w, type: WidthType.DXA }, rowSpan, borders: DOT_BORDERS, children: [new Paragraph({ children: [t(label, 24)] })] });
+  return new Table({
+    width: { size: 9900, type: WidthType.DXA },
+    columnWidths: [3660, 3270, 790, 1780, 400],
+    borders: { top: NO_BORDER, bottom: NO_BORDER, left: NO_BORDER, right: NO_BORDER, insideHorizontal: NO_BORDER, insideVertical: NO_BORDER },
+    rows: [
+      new TableRow({ height: { value: 800, rule: 'exact' as any }, children: [blank(3660, 2), box(3270, '大章', 2), blank(790, 2), blank(1780), blank(400, 2)] }),
+      new TableRow({ height: { value: 1500, rule: 'exact' as any }, children: [box(1780, '小章')] }),
+    ],
+  });
+}
+
 async function loadImage(url: string): Promise<Uint8Array> {
   const res = await fetch(url);
   if (!res.ok) throw new Error('讀取圖片失敗：' + url);
@@ -53,8 +75,7 @@ export async function buildCertificateDocxBlob(data: CertificateContent): Promis
     ...segs.map((s) => new TableRow({ children: [cell(s.start, { width: V }), cell('', { width: L }), cell(s.end, { width: V })] })),
     new TableRow({ children: [cell(`${data.serviceDurationLabel}　${data.employmentStatusLabel}`, { width: V * 2 + L, span: 3 })] }),
     new TableRow({
-      height: { value: 3200, rule: 'atLeast' as any },
-      children: [cell('備註', { width: L }), new TableCell({ width: { size: V * 2 + L, type: WidthType.DXA }, columnSpan: 3, children: [new Paragraph({ spacing: { before: 100 }, children: [t(data.note, 28)] })] })],
+      children: [cell('備註', { width: L }), cell(data.note, { width: V * 2 + L, span: 3 })],
     }),
   ];
 
@@ -65,11 +86,12 @@ export async function buildCertificateDocxBlob(data: CertificateContent): Promis
         children: [
           p(data.schoolTitle, { bold: true, size: 40, align: AlignmentType.CENTER, after: 360 }),
           new Table({ width: { size: 9900, type: WidthType.DXA }, columnWidths: [L, V, L, V], rows }),
-          p(`校長：${data.principalName}`, { before: 360, after: 80 }),
+          stampTable(),
+          p(`校長：${data.principalName}`, { before: 200, after: 80 }),
           p(`聯絡電話：${data.phone}`, { after: 80 }),
           p(`地址：${data.address}`, { after: 80 }),
-          p(data.issueDateLabel, { after: 80 }),
-          p('※以上各項資料均屬確實無誤，如有不實願負一切法律責任', { before: 80 }),
+          p(data.issueDateLabel, { size: 32, align: AlignmentType.CENTER, before: 160, after: 80 }),
+          p('※以上各項資料均屬確實無誤，如有不實願負一切法律責任', { size: 24, align: AlignmentType.CENTER, before: 80 }),
         ],
       },
     ],

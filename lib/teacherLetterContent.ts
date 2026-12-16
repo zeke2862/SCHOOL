@@ -130,6 +130,23 @@ export type AppointmentContent = {
   issueDateLabel: string;
 };
 
+/** 聘書最下面的蓋章（發聘）日期規則：
+ *  - 自聘教師聘書：固定為聘期起始年的前一年 4 月 30 日。
+ *  - 當年教師聘書：預設為聘期起始年的 4 月 30 日；若這位教師的入職日（歷年教師資料的任職日期）
+ *    落在這個日期之後、聘期結束之前（特殊狀況，例如新進教師），自動改為入職日的前一天。 */
+export function appointmentIssueDate(row: MergedAppointmentRow, calcDate: Date): string {
+  const startYear = row.start_date ? parseInt(row.start_date.slice(0, 4), 10) : calcDate.getFullYear();
+  if (row.category === '自聘教師聘書') return `${startYear - 1}-04-30`;
+  const base = `${startYear}-04-30`;
+  const hires = (row.service_start_dates ?? [])
+    .filter((d): d is string => !!d && d > base && (!row.end_date || d <= row.end_date))
+    .sort();
+  if (!hires.length) return base;
+  const dayBefore = new Date(hires[hires.length - 1] + 'T00:00:00Z');
+  dayBefore.setUTCDate(dayBefore.getUTCDate() - 1);
+  return dayBefore.toISOString().slice(0, 10);
+}
+
 /** 對照「印自聘教師聘書」／「印當年聘書」：B11/B10(姓名+稱謂)、B13/B12(擔任本校...聘期為N年)、
  *  D17~D19／D16~D18(約聘期間起訖)、D25/D26(校長或董事長簽署——如果印的人剛好是校長本人，
  *  簽署人改成董事長，避免校長替自己簽聘書這種奇怪狀況)。 */
@@ -139,10 +156,7 @@ export function buildAppointmentContent(row: MergedAppointmentRow, settings: Tea
   const positionLine = `擔任本校 ${row.department ?? ''}${row.title ?? ''}，聘期為${toChineseNumber(termYears)}年，`;
   const isPrincipalHerself = !!settings.principal_name && row.name === settings.principal_name;
   const signatureLine = isPrincipalHerself && settings.chairman_name ? `董事長 ${settings.chairman_name}` : `校長  ${settings.principal_name}`;
-  // 發文日期：原始活頁簿是用「聘期起算日+119天」這種湊出來的公式（本意大概是抓聘期起始
-  // 前一小段時間當發文日），對現在的系統來說直接用「發聘時間」欄位（自聘）或今天的日期
-  // （當年，原始工作表沒有獨立的發聘時間欄位）更清楚也更好維護。
-  const issueDate = row.category === '自聘教師聘書' && row.issued_date ? row.issued_date : calcDate.toISOString().slice(0, 10);
+  const issueDate = appointmentIssueDate(row, calcDate);
   return {
     category: row.category,
     name: row.name,

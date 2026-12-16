@@ -386,6 +386,8 @@ export type MergedAppointmentRow = {
   end_date: string | null;
   issued_date: string | null;
   note: string | null;
+  /** 歷年教師資料的三段任職日期（用來判斷當年聘書的蓋章日期是否要改成入職日前一天；不存回聘書表） */
+  service_start_dates?: (string | null)[];
 };
 
 /** 這個類別目前的完整清單：以「歷年教師資料」勾選結果為主（誰該出現在這裡），
@@ -415,6 +417,7 @@ export async function listMergedAppointmentRows(category: LetterCategory): Promi
       end_date: l?.end_date ?? null,
       issued_date: l?.issued_date ?? null,
       note: l?.note ?? null,
+      service_start_dates: [c.start_date_1, c.start_date_2, c.start_date_3],
     };
   });
 }

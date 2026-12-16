@@ -801,7 +801,7 @@ function AppointmentLetterForm({
         <label>起<input style={inputStyle} type="date" value={row.start_date ?? ''} onChange={(e) => set({ start_date: e.target.value || null })} /></label>
         <label>迄<input style={inputStyle} type="date" value={row.end_date ?? ''} onChange={(e) => set({ end_date: e.target.value || null })} /></label>
         {showSelfHiredFields && (
-          <label>發聘時間<input style={inputStyle} type="date" value={row.issued_date ?? ''} onChange={(e) => set({ issued_date: e.target.value || null })} /></label>
+          <label title="列印時自聘固定為前一年4月30日，此欄僅供紀錄">發聘時間（列印固定前一年4/30）<input style={inputStyle} type="date" value={row.issued_date ?? ''} onChange={(e) => set({ issued_date: e.target.value || null })} /></label>
         )}
         <label style={{ gridColumn: '1 / -1' }}>備註<input style={inputStyle} value={row.note ?? ''} onChange={(e) => set({ note: e.target.value || null })} /></label>
       </div>

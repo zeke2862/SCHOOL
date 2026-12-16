@@ -26,7 +26,9 @@ const cert = StyleSheet.create({
   cell: { borderRight: BORDER, borderBottom: BORDER, paddingVertical: 8, paddingHorizontal: 6, justifyContent: 'center' },
   label: { width: 90, textAlign: 'center' },
   val: { flex: 1, textAlign: 'center' },
-  footer: { marginTop: 24 },
+  footer: { marginTop: 8 },
+  stamp: { position: 'absolute', border: '1pt dotted #000', padding: 6 },
+  stampLabel: { fontSize: 12 },
   footerLine: { marginBottom: 5 },
 });
 
@@ -94,9 +96,17 @@ export function CertificateDocument({ data }: { data: CertificateContent }) {
 
           <View style={cert.row}>
             <Cell style={cert.label}>備註</Cell>
-            <View style={[cert.cell, { flex: 1, height: 200, justifyContent: 'flex-start' }]}>
-              <Text style={{ textAlign: 'left' }}>{data.note}</Text>
-            </View>
+            <Cell style={{ flex: 1, height: segRowH }}>{data.note}</Cell>
+          </View>
+        </View>
+
+        {/* 蓋章處：對照原表備註下方的「大章」「小章」框（大章居中偏左、小章靠右） */}
+        <View style={{ height: 135, marginTop: 14 }}>
+          <View style={[cert.stamp, { left: 183, top: 0, width: 160, height: 120 }]}>
+            <Text style={cert.stampLabel}>大章</Text>
+          </View>
+          <View style={[cert.stamp, { left: 380, top: 52, width: 87, height: 68 }]}>
+            <Text style={cert.stampLabel}>小章</Text>
           </View>
         </View>
 
@@ -104,8 +114,8 @@ export function CertificateDocument({ data }: { data: CertificateContent }) {
           <Text style={cert.footerLine}>校長：{data.principalName}</Text>
           <Text style={cert.footerLine}>聯絡電話：{data.phone}</Text>
           <Text style={cert.footerLine}>地址：{data.address}</Text>
-          <Text style={cert.footerLine}>{data.issueDateLabel}</Text>
-          <Text style={{ marginTop: 6 }}>※以上各項資料均屬確實無誤，如有不實願負一切法律責任</Text>
+          <Text style={{ marginTop: 10, marginBottom: 6, fontSize: 16, textAlign: 'center', letterSpacing: 2 }}>{data.issueDateLabel}</Text>
+          <Text style={{ fontSize: 12, textAlign: 'center' }}>※以上各項資料均屬確實無誤，如有不實願負一切法律責任</Text>
         </View>
       </Page>
     </Document>
