@@ -64,16 +64,16 @@ export type CertificateContent = {
 export function buildCertificateContent(cert: ServiceCertRow, settings: TeacherLetterSettings, calcDate: Date): CertificateContent {
   const duration = computeServiceDuration(cert, calcDate);
   const segments: { start: string; end: string }[] = [];
-  if (cert.start_date_1) segments.push({ start: fmtRocDate(cert.start_date_1), end: cert.end_date_1 ? fmtRocDate(cert.end_date_1) : '至今' });
-  if (cert.start_date_2) segments.push({ start: fmtRocDate(cert.start_date_2), end: cert.end_date_2 ? fmtRocDate(cert.end_date_2) : '至今' });
-  if (cert.start_date_3) segments.push({ start: fmtRocDate(cert.start_date_3), end: cert.end_date_3 ? fmtRocDate(cert.end_date_3) : '至今' });
+  if (cert.start_date_1) segments.push({ start: fmtDate(cert.start_date_1), end: cert.end_date_1 ? fmtDate(cert.end_date_1) : '至今' });
+  if (cert.start_date_2) segments.push({ start: fmtDate(cert.start_date_2), end: cert.end_date_2 ? fmtDate(cert.end_date_2) : '至今' });
+  if (cert.start_date_3) segments.push({ start: fmtDate(cert.start_date_3), end: cert.end_date_3 ? fmtDate(cert.end_date_3) : '至今' });
 
   return {
     // 已離職（歷年教師資料勾選離職）印「離職證明書」，仍在職印「在職證明書」
     schoolTitle: `${settings.school_name_zh}${cert.resigned ? '離職' : '在職'}證明書`,
     principalName: settings.principal_name,
     name: cert.name,
-    birthDate: fmtRocDate(cert.birth_date),
+    birthDate: fmtDate(cert.birth_date),
     gender: cert.gender ?? '',
     nationality: cert.nationality ?? '',
     department: cert.department ?? '',
