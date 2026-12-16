@@ -23,7 +23,7 @@ import {
   defaultTermDatesForCategory,
 } from '@/lib/teacherLetters';
 import { getTeacherLetterSettings, saveTeacherLetterSettings, TeacherLetterSettings } from '@/lib/teacherLetterSettings';
-import { buildCertificateContent, buildAppointmentContent } from '@/lib/teacherLetterContent';
+import { buildCertificateContent, buildAppointmentContent, appointmentIssueDate } from '@/lib/teacherLetterContent';
 import { buildTeacherLetterCompareReport, CompareReport } from '@/lib/teacherLetterCompare';
 import { supabase } from '@/lib/supabaseClient';
 import { showPdfInWindow } from '@/lib/pdfPreview';
@@ -447,8 +447,8 @@ function ServiceCertForm({
 // lib/teacherLetters.ts 的 defaultTermDatesForCategory()（批次上傳沒填起迄時也是用同一套），
 // 這裡的 applyDefaultTermDates 只在起迄都沒填時套用預設值，不會覆蓋已填的資料。
 function applyDefaultTermDates(row: MergedAppointmentRow): MergedAppointmentRow {
-  // 自聘教師聘書的聘期沒填時自動帶「1 年」（對照原始 Excel 自聘教師資料的聘期預設 1）
-  const withTerm = row.category === '自聘教師聘書' && row.term_no == null ? { ...row, term_no: 1 } : { ...row };
+  // 聘期：自聘教師聘書沒填時自動帶「1 年」；當年教師聘書一律 1 年（不論資料庫裡舊資料填幾年）
+  const withTerm = row.category === '當年教師聘書' ? { ...row, term_no: 1 } : { ...row, term_no: row.term_no ?? 1 };
   if (row.start_date || row.end_date) return withTerm;
   return { ...withTerm, ...defaultTermDatesForCategory(row.category) };
 }
@@ -722,10 +722,10 @@ function PrintSection({ userId }: { userId: string | null }) {
                       <td style={tdStyle}>{r.seq_no ?? ''}</td>
                       <td style={tdStyle}>{r.name}</td>
                       <td style={tdStyle}>{r.title}</td>
-                      <td style={tdStyle}>{r.term_no ?? ''}</td>
+                      <td style={tdStyle}>{eff.term_no ?? ''}</td>
                       <td style={{ ...tdStyle, color: usingDefault ? 'var(--sub)' : undefined }}>{eff.start_date}</td>
                       <td style={{ ...tdStyle, color: usingDefault ? 'var(--sub)' : undefined }}>{eff.end_date}</td>
-                      {isSelfHired && <td style={tdStyle}>{r.issued_date}</td>}
+                      {isSelfHired && <td style={tdStyle}>{appointmentIssueDate(eff, new Date())}</td>}
                       <td style={tdStyle}>
                         {printButtons(r.cert_id)}
                         <button
