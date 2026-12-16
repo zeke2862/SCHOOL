@@ -131,10 +131,9 @@ const ap = StyleSheet.create({
   title: { fontSize: 40, fontWeight: 700, textAlign: 'center', letterSpacing: 14 },
 });
 
-export function AppointmentDocument({ data }: { data: AppointmentContent }) {
+function AppointmentPage({ data }: { data: AppointmentContent }) {
   return (
-    <Document>
-      <Page size="A4" style={ap.page}>
+    <Page size="A4" style={ap.page}>
         <Image src={BG_SRC} style={ap.bg} fixed />
         <Image src={SEAL_SRC} style={ap.seal} fixed />
         <View style={ap.body}>
@@ -158,6 +157,24 @@ export function AppointmentDocument({ data }: { data: AppointmentContent }) {
           <Text style={{ fontSize: 20, marginTop: 46, textAlign: 'center' }}>{data.issueDateLabel}</Text>
         </View>
       </Page>
+  );
+}
+
+export function AppointmentDocument({ data }: { data: AppointmentContent }) {
+  return (
+    <Document>
+      <AppointmentPage data={data} />
+    </Document>
+  );
+}
+
+/** 批次列印：多位教師的聘書合成同一份 PDF，一人一頁 */
+export function AppointmentBatchDocument({ items }: { items: AppointmentContent[] }) {
+  return (
+    <Document>
+      {items.map((data, i) => (
+        <AppointmentPage key={i} data={data} />
+      ))}
     </Document>
   );
 }

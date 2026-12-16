@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
-import { CertificateDocument, AppointmentDocument } from '@/lib/TeacherLetterPdfDocuments';
+import { CertificateDocument, AppointmentDocument, AppointmentBatchDocument } from '@/lib/TeacherLetterPdfDocuments';
 import { CertificateContent, AppointmentContent } from '@/lib/teacherLetterContent';
 
 // 【2026-08-19 新增】原本「在職證明／自聘教師聘書／當年教師聘書」的 PDF 都是在瀏覽器端
@@ -43,15 +43,22 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json().catch(() => null);
-  if (!body || (body.kind !== 'certificate' && body.kind !== 'appointment')) {
+  if (!body || (body.kind !== 'certificate' && body.kind !== 'appointment' && body.kind !== 'appointment-batch')) {
     return NextResponse.json({ error: '缺少或格式錯誤的請求內容' }, { status: 400 });
+  }
+
+  // 批次列印聘書：一次最多 100 份，避免單一請求太久
+  if (body.kind === 'appointment-batch' && (!Array.isArray(body.contents) || body.contents.length === 0 || body.contents.length > 100)) {
+    return NextResponse.json({ error: '批次列印一次需要 1～100 份聘書內容' }, { status: 400 });
   }
 
   try {
     const buffer =
       body.kind === 'certificate'
         ? await renderToBuffer(<CertificateDocument data={body.content as CertificateContent} />)
-        : await renderToBuffer(<AppointmentDocument data={body.content as AppointmentContent} />);
+        : body.kind === 'appointment-batch'
+          ? await renderToBuffer(<AppointmentBatchDocument items={body.contents as AppointmentContent[]} />)
+          : await renderToBuffer(<AppointmentDocument data={body.content as AppointmentContent} />);
     return new NextResponse(buffer as any, {
       status: 200,
       headers: {

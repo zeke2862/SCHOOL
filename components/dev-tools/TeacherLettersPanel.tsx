@@ -527,6 +527,8 @@ function PrintSection({ userId }: { userId: string | null }) {
   const [generating, setGenerating] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingRow, setEditingRow] = useState<MergedAppointmentRow | null>(null);
+  // 批次列印：勾選的聘書（cert_id）
+  const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const [settings, setSettings] = useState<TeacherLetterSettings | null>(null);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -544,6 +546,7 @@ function PrintSection({ userId }: { userId: string | null }) {
   useEffect(() => {
     setEditingId(null);
     setEditingRow(null);
+    setSelected(new Set());
     reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [category]);
@@ -675,6 +678,68 @@ function PrintSection({ userId }: { userId: string | null }) {
     }
   }
 
+  // 批次列印聘書：把勾選的人合成同一份 PDF（一人一頁），開新分頁預覽、可直接列印
+  async function handleBatchPrint() {
+    if (!settings) {
+      alert('學校固定資料還在載入，請稍後再試');
+      return;
+    }
+    const chosen = letterRows.filter((r) => selected.has(r.cert_id));
+    if (chosen.length === 0) {
+      alert('請先勾選要列印的教師');
+      return;
+    }
+    if (chosen.length > 100) {
+      alert('一次最多列印 100 份，請分批勾選');
+      return;
+    }
+    const printWindow = window.open('', '_blank');
+    if (!printWindow) {
+      alert('瀏覽器擋下了新分頁（彈出視窗封鎖），請到瀏覽器網址列允許本網站開啟彈出視窗後再試一次。');
+      return;
+    }
+    printWindow.document.write('<p style="font-family:sans-serif;padding:24px">正在產生 PDF，請稍候…</p>');
+    setGenerating('batch');
+    try {
+      const calcDate = new Date();
+      const contents = chosen.map((r) => buildAppointmentContent(applyDefaultTermDates(r), settings, calcDate));
+      const { data: sessionData } = await supabase.auth.getSession();
+      const accessToken = sessionData.session?.access_token;
+      if (!accessToken) {
+        printWindow.close();
+        alert('請重新登入');
+        return;
+      }
+      const res = await fetch('/api/reports/teacher-letter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ kind: 'appointment-batch', contents, fileBase: `${category}_批次${chosen.length}份` }),
+      });
+      if (!res.ok) {
+        printWindow.close();
+        const body = await res.json().catch(() => ({}));
+        alert(`產生列印檔失敗，狀態碼 ${res.status}${body.error ? '：' + body.error : ''}`);
+        return;
+      }
+      showPdfInWindow(printWindow, await res.blob(), '教師聘書（批次）');
+    } catch (err: any) {
+      printWindow.close();
+      alert('產生列印檔失敗：' + err.message);
+    } finally {
+      setGenerating('');
+    }
+  }
+
+  const allSelected = letterRows.length > 0 && letterRows.every((r) => selected.has(r.cert_id));
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(letterRows.map((r) => r.cert_id)));
+  const toggleOne = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
   const isSelfHired = category === '自聘教師聘書';
   const printButtons = (certId: string) => (
     <>
@@ -769,9 +834,23 @@ function PrintSection({ userId }: { userId: string | null }) {
         </div>
       ) : (
         <div style={{ overflowX: 'auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={handleBatchPrint}
+              disabled={generating !== '' || selected.size === 0}
+              style={{ padding: '6px 14px', fontSize: 13, cursor: selected.size === 0 ? 'not-allowed' : 'pointer' }}
+            >
+              {generating === 'batch' ? '產生中…' : `批次列印 PDF（已勾選 ${selected.size} 份）`}
+            </button>
+            <span style={{ fontSize: 11, color: 'var(--sub)' }}>勾選左邊的方框，一次把多位教師的聘書合成一份 PDF（一人一頁），開新分頁後可直接列印。</span>
+          </div>
           <table style={{ borderCollapse: 'collapse', fontSize: 12, width: '100%' }}>
             <thead>
               <tr style={{ background: 'var(--primary-soft)' }}>
+                <th style={{ border: '1px solid var(--line-strong)', padding: 6, textAlign: 'center' }}>
+                  <input type="checkbox" checked={allSelected} onChange={toggleAll} title="全選／取消全選" />
+                </th>
                 {['序號', '姓名', '職稱', '聘期(年)', '起', '迄', ...(isSelfHired ? ['發聘時間'] : []), '列印／編輯'].map((h) => (
                   <th key={h} style={{ border: '1px solid var(--line-strong)', padding: 6, textAlign: 'left' }}>{h}</th>
                 ))}
@@ -784,6 +863,9 @@ function PrintSection({ userId }: { userId: string | null }) {
                 return (
                   <Fragment key={r.cert_id}>
                     <tr>
+                      <td style={{ ...tdStyle, textAlign: 'center' }}>
+                        <input type="checkbox" checked={selected.has(r.cert_id)} onChange={() => toggleOne(r.cert_id)} />
+                      </td>
                       <td style={tdStyle}>{r.seq_no ?? ''}</td>
                       <td style={tdStyle}>{r.name}</td>
                       <td style={tdStyle}>{r.title}</td>
@@ -817,7 +899,7 @@ function PrintSection({ userId }: { userId: string | null }) {
                     </tr>
                     {editingId === r.cert_id && editingRow && (
                       <tr>
-                        <td colSpan={isSelfHired ? 8 : 7}>
+                        <td colSpan={isSelfHired ? 9 : 8}>
                           <AppointmentLetterForm
                             row={editingRow}
                             showSelfHiredFields={isSelfHired}
@@ -833,7 +915,7 @@ function PrintSection({ userId }: { userId: string | null }) {
               })}
               {letterRows.length === 0 && (
                 <tr>
-                  <td colSpan={isSelfHired ? 8 : 7} style={{ ...tdStyle, color: 'var(--sub)', textAlign: 'center' }}>目前沒有符合條件的教師</td>
+                  <td colSpan={isSelfHired ? 9 : 8} style={{ ...tdStyle, color: 'var(--sub)', textAlign: 'center' }}>目前沒有符合條件的教師</td>
                 </tr>
               )}
             </tbody>
