@@ -33,6 +33,15 @@ export function fmtRocDate(d: string | null | undefined): string {
   return `中華民國${y - 1911}年${m}月${day}日`;
 }
 
+/** 公元大寫：2026-11-03 → 公元二〇二六年十一月三日（當年教師聘書使用） */
+export function fmtGongyuanZh(d: string | null | undefined): string {
+  if (!d) return '';
+  const [y, m, day] = d.split('-').map((x) => parseInt(x, 10));
+  if (!y || !m || !day) return d;
+  const yearZh = String(y).split('').map((c) => (c === '0' ? '〇' : CHINESE_DIGITS[parseInt(c, 10)])).join('');
+  return `公元${yearZh}年${toChineseNumber(m)}月${toChineseNumber(day)}日`;
+}
+
 export type CertificateContent = {
   schoolTitle: string;
   principalName: string;
@@ -55,16 +64,16 @@ export type CertificateContent = {
 export function buildCertificateContent(cert: ServiceCertRow, settings: TeacherLetterSettings, calcDate: Date): CertificateContent {
   const duration = computeServiceDuration(cert, calcDate);
   const segments: { start: string; end: string }[] = [];
-  if (cert.start_date_1) segments.push({ start: fmtDate(cert.start_date_1), end: cert.end_date_1 ? fmtDate(cert.end_date_1) : '至今' });
-  if (cert.start_date_2) segments.push({ start: fmtDate(cert.start_date_2), end: cert.end_date_2 ? fmtDate(cert.end_date_2) : '至今' });
-  if (cert.start_date_3) segments.push({ start: fmtDate(cert.start_date_3), end: cert.end_date_3 ? fmtDate(cert.end_date_3) : '至今' });
+  if (cert.start_date_1) segments.push({ start: fmtRocDate(cert.start_date_1), end: cert.end_date_1 ? fmtRocDate(cert.end_date_1) : '至今' });
+  if (cert.start_date_2) segments.push({ start: fmtRocDate(cert.start_date_2), end: cert.end_date_2 ? fmtRocDate(cert.end_date_2) : '至今' });
+  if (cert.start_date_3) segments.push({ start: fmtRocDate(cert.start_date_3), end: cert.end_date_3 ? fmtRocDate(cert.end_date_3) : '至今' });
 
   return {
     // 已離職（歷年教師資料勾選離職）印「離職證明書」，仍在職印「在職證明書」
     schoolTitle: `${settings.school_name_zh}${cert.resigned ? '離職' : '在職'}證明書`,
     principalName: settings.principal_name,
     name: cert.name,
-    birthDate: fmtDate(cert.birth_date),
+    birthDate: fmtRocDate(cert.birth_date),
     gender: cert.gender ?? '',
     nationality: cert.nationality ?? '',
     department: cert.department ?? '',
@@ -75,7 +84,7 @@ export function buildCertificateContent(cert: ServiceCertRow, settings: TeacherL
     note: cert.resigned ? '本證書旨在證明該員曾在本校服務' : '本證書旨在證明該員在本校服務',
     phone: settings.phone,
     address: settings.address,
-    issueDateLabel: fmtDate(calcDate.toISOString().slice(0, 10)),
+    issueDateLabel: fmtRocDate(calcDate.toISOString().slice(0, 10)),
   };
 }
 
@@ -118,12 +127,12 @@ export function buildAppointmentContent(row: MergedAppointmentRow, settings: Tea
     name: row.name,
     genderTitle,
     positionLine,
-    // 自聘教師聘書使用中華民國曆；當年教師聘書維持西元
-    startDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(row.start_date) : fmtDate(row.start_date),
-    endDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(row.end_date) : fmtDate(row.end_date),
+    // 自聘教師聘書使用中華民國曆；當年教師聘書用「公元二〇二六年十一月三日」
+    startDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(row.start_date) : fmtGongyuanZh(row.start_date),
+    endDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(row.end_date) : fmtGongyuanZh(row.end_date),
     closingLine1: '泰國清萊雲南會館',
     closingLine2: '附屬美賽華雲學校',
     signatureLine,
-    issueDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(issueDate) : fmtDate(issueDate),
+    issueDateLabel: row.category === '自聘教師聘書' ? fmtRocDate(issueDate) : fmtGongyuanZh(issueDate),
   };
 }
