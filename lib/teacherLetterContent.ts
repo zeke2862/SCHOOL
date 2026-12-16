@@ -143,6 +143,11 @@ export type AppointmentContent = {
   issueDateLabel: string;
 };
 
+/** 職稱是否屬於教師（含「教師」「老師」字樣）。當年教師聘書目前只有教師職稱才填聘期，其他職稱（主任、校長、職員…）先不填。 */
+export function isTeacherTitle(title: string | null | undefined): boolean {
+  return /教師|老師/.test(title ?? '');
+}
+
 /** 聘書最下面的蓋章（發聘）日期規則：
  *  - 自聘教師聘書：固定為聘期起始年的前一年 4 月 30 日。
  *  - 當年教師聘書：預設為聘期起始年的 4 月 30 日；若這位教師的入職日（歷年教師資料的任職日期）
@@ -167,7 +172,11 @@ export function buildAppointmentContent(row: MergedAppointmentRow, settings: Tea
   const genderTitle = row.gender === '女' ? '女士' : '先生';
   // 當年教師聘書的聘期一律一年；自聘沒填聘期時也預設一年
   const termYears = row.category === '當年教師聘書' ? 1 : row.term_no ?? termYearsFromDates(row.start_date, row.end_date) ?? 1;
-  const positionLine = `擔任本校 ${row.department ?? ''}${row.title ?? ''}，聘期為${toChineseNumber(termYears)}年，`;
+  // 當年教師聘書：非教師職稱的聘期先不填（之後再補），句子只寫到職稱
+  const noTerm = row.category === '當年教師聘書' && !isTeacherTitle(row.title);
+  const positionLine = noTerm
+    ? `擔任本校 ${row.department ?? ''}${row.title ?? ''}，`
+    : `擔任本校 ${row.department ?? ''}${row.title ?? ''}，聘期為${toChineseNumber(termYears)}年，`;
   const isPrincipalHerself = !!settings.principal_name && row.name === settings.principal_name;
   const signatureLine = isPrincipalHerself && settings.chairman_name ? `董事長 ${settings.chairman_name}` : `校長  ${settings.principal_name}`;
   const issueDate = appointmentIssueDate(row, calcDate);
