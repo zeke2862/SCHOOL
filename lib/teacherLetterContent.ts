@@ -1,4 +1,4 @@
-import { ServiceCertRow, MergedAppointmentRow, LetterCategory, computeServiceDuration } from './teacherLetters';
+import { ServiceCertRow, MergedAppointmentRow, LetterCategory, computeServiceDuration, isTeacherTitle, appointmentIssueDate } from './teacherLetters';
 import { TeacherLetterSettings } from './teacherLetterSettings';
 
 // 這個檔案把「0808.xlsm」印在職證明／印自聘教師聘書／印當年聘書 三張工作表的公式邏輯，
@@ -143,27 +143,8 @@ export type AppointmentContent = {
   issueDateLabel: string;
 };
 
-/** 職稱是否屬於教師（含「教師」「老師」字樣）。當年教師聘書目前只有教師職稱才填聘期，其他職稱（主任、校長、職員…）先不填。 */
-export function isTeacherTitle(title: string | null | undefined): boolean {
-  return /教師|老師/.test(title ?? '');
-}
-
-/** 聘書最下面的蓋章（發聘）日期規則：
- *  - 自聘教師聘書：固定為聘期起始年的前一年 4 月 30 日。
- *  - 當年教師聘書：預設為聘期起始年的 4 月 30 日；若這位教師的入職日（歷年教師資料的任職日期）
- *    落在這個日期之後、聘期結束之前（特殊狀況，例如新進教師），自動改為入職日的前一天。 */
-export function appointmentIssueDate(row: MergedAppointmentRow, calcDate: Date): string {
-  const startYear = row.start_date ? parseInt(row.start_date.slice(0, 4), 10) : calcDate.getFullYear();
-  if (row.category === '自聘教師聘書') return `${startYear - 1}-04-30`;
-  const base = `${startYear}-04-30`;
-  const hires = (row.service_start_dates ?? [])
-    .filter((d): d is string => !!d && d > base && (!row.end_date || d <= row.end_date))
-    .sort();
-  if (!hires.length) return base;
-  const dayBefore = new Date(hires[hires.length - 1] + 'T00:00:00Z');
-  dayBefore.setUTCDate(dayBefore.getUTCDate() - 1);
-  return dayBefore.toISOString().slice(0, 10);
-}
+// isTeacherTitle／appointmentIssueDate 搬到 lib/teacherLetters.ts（下載資料也要用，避免循環引用），這裡轉出維持原本的引用路徑
+export { isTeacherTitle, appointmentIssueDate };
 
 /** 對照「印自聘教師聘書」／「印當年聘書」：B11/B10(姓名+稱謂)、B13/B12(擔任本校...聘期為N年)、
  *  D17~D19／D16~D18(約聘期間起訖)、D25/D26(校長或董事長簽署——如果印的人剛好是校長本人，

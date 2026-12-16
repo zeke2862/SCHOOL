@@ -135,7 +135,7 @@ export function computeServiceDuration(
 export const SERVICE_CERT_SHEET_NAME = '歷年教師資料';
 const SERVICE_CERT_HEADER = [
   '歷年序號', '自聘(V)', '離職(V)', '姓名', '出生日期(西元)', '國籍', '性別', '服務部門', '職稱',
-  '任職日期1', '離職日期1', '任職日期2', '離職日期2', '任職日期3', '離職日期3', '備註',
+  '任職日期1', '離職日期1', '任職日期2', '離職日期2', '任職日期3', '離職日期3', '備註', '聘用結果(待定/已發聘/不續聘)',
 ];
 
 export async function buildServiceCertTemplate(): Promise<XLSXNS.WorkSheet> {
@@ -214,6 +214,8 @@ export async function uploadServiceCertSheet(rowsRaw: any[][], createdBy?: strin
         start_date_2: toDateOrNull(r[11]), end_date_2: toDateOrNull(r[12]),
         start_date_3: toDateOrNull(r[13]), end_date_3: toDateOrNull(r[14]),
         note: r[15] != null ? String(r[15]).trim() || null : null,
+        // 聘用結果欄有填且合法才更新；空白就維持原本的值（新增時預設待定）
+        ...(RENEWAL_STATUSES.includes(String(r[16] ?? '').trim() as RenewalStatus) ? { renewal_status: String(r[16]).trim() as RenewalStatus } : {}),
         updated_at: new Date().toISOString(),
       };
       const { data: existing } = await supabase
@@ -252,11 +254,11 @@ export async function fetchCurrentServiceCertSheet(): Promise<{ name: string; ao
     return [
       c.seq_no, c.self_hired ? 'V' : '', c.resigned ? 'V' : '', c.name, c.birth_date, c.nationality, c.gender,
       c.department, c.title, c.start_date_1, c.end_date_1, c.start_date_2, c.end_date_2, c.start_date_3, c.end_date_3,
-      c.note, dur.label, dur.years, dur.months, dur.days,
+      c.note, c.renewal_status, dur.label, dur.years, dur.months, dur.days,
     ];
   });
   return {
-    name: '歷年教師資料(現況)',
+    name: SERVICE_CERT_SHEET_NAME,
     aoa: [[...SERVICE_CERT_HEADER, `在職時間(以${toDateStr(calcDate)}試算)`, '年', '月', '日'], ...rows],
   };
 }
@@ -485,6 +487,8 @@ export async function uploadAppointmentLetterSheet(rowsRaw: any[][], category: L
         start_date: rawStart ?? defaults?.start_date ?? null,
         end_date: rawEnd ?? defaults?.end_date ?? null,
         issued_date: category === '自聘教師聘書' ? toDateOrNull(r[5]) : null,
+        // 備註欄（自聘第7欄、當年第6欄）有這一欄才更新
+        ...((category === '自聘教師聘書' ? r.length > 6 : r.length > 5) ? { note: String(r[category === '自聘教師聘書' ? 6 : 5] ?? '').trim() || null } : {}),
         updated_at: new Date().toISOString(),
       };
       const { data: existing } = await supabase
@@ -643,3 +647,154 @@ export async function listServiceCertRows(): Promise<ServiceCertRow[]> {
 // teacher_letter_settings資料表（見 sql/36teacher_letter_settings.sql），在「列印」分頁
 // 就能直接編輯、存檔，不用再改程式碼或上傳新的樣本檔案。
 // 這裡不再需要 Supabase Storage 的 teacher-letter-templates bucket。
+
+/* -------------------- 聘書共用規則（內容產生與下載資料共用） -------------------- */
+
+/** 職稱是否屬於教師（含「教師」「老師」字樣）。當年教師聘書目前只有教師職稱才填聘期，其他職稱（主任、校長、職員…）先不填。 */
+export function isTeacherTitle(title: string | null | undefined): boolean {
+  return /教師|老師/.test(title ?? '');
+}
+
+/** 聘書最下面的蓋章（發聘）日期規則：
+ *  - 自聘教師聘書：固定為聘期起始年的前一年 4 月 30 日。
+ *  - 當年教師聘書：預設為聘期起始年的 4 月 30 日；若這位教師的入職日（歷年教師資料的任職日期）
+ *    落在這個日期之後、聘期結束之前（特殊狀況，例如新進教師），自動改為入職日的前一天。 */
+export function appointmentIssueDate(row: MergedAppointmentRow, calcDate: Date): string {
+  const startYear = row.start_date ? parseInt(row.start_date.slice(0, 4), 10) : calcDate.getFullYear();
+  if (row.category === '自聘教師聘書') return `${startYear - 1}-04-30`;
+  const base = `${startYear}-04-30`;
+  const hires = (row.service_start_dates ?? [])
+    .filter((d): d is string => !!d && d > base && (!row.end_date || d <= row.end_date))
+    .sort();
+  if (!hires.length) return base;
+  const dayBefore = new Date(hires[hires.length - 1] + 'T00:00:00Z');
+  dayBefore.setUTCDate(dayBefore.getUTCDate() - 1);
+  return dayBefore.toISOString().slice(0, 10);
+}
+
+
+/** 聘期／起迄的預設值（列印、列表、下載都用這一套）：
+ *  - 自聘教師聘書：聘期沒填帶 1 年；當年教師聘書：教師職稱一律 1 年，非教師職稱先留空。
+ *  - 起迄都沒填時帶入預設起迄日期。 */
+export function applyDefaultTermDates(row: MergedAppointmentRow): MergedAppointmentRow {
+  const withTerm =
+    row.category === '當年教師聘書'
+      ? { ...row, term_no: isTeacherTitle(row.title) ? 1 : null }
+      : { ...row, term_no: row.term_no ?? 1 };
+  if (row.start_date || row.end_date) return withTerm;
+  return { ...withTerm, ...defaultTermDatesForCategory(row.category) };
+}
+
+/* -------------------- 全部項目一次下載／範本／上傳（歷年教師資料＋自聘＋當年＋學校固定資料） -------------------- */
+// 一份 Excel 多個工作表，上傳時依工作表名稱分流；每張工作表「前面幾欄」就是上傳要讀的欄位，
+// 「參考」欄放在最後面（上傳時會忽略），所以下載的「目前資料」改完可以直接再上傳。
+
+export const SCHOOL_SETTINGS_SHEET_NAME = '學校固定資料';
+export type NamedSheet = { name: string; aoa: any[][] };
+
+const SELF_NOTE_HINT = '↓從第2列開始才是資料。姓名要跟「歷年教師資料」裡的姓名完全一樣（且該筆要有勾選「自聘」）；範例資料請刪除後再填入真正的教師。日期請用「2027/1/1」或Excel日期格式。';
+const ANNUAL_NOTE_HINT = '↓從第2列開始才是資料。姓名要跟「歷年教師資料」裡的姓名完全一樣（且該筆不能勾選「離職」，自聘教師也可以出現在這裡）；範例資料請刪除後再填入真正的教師。日期請用「2027/5/1」或Excel日期格式。';
+const SELF_FULL_HEADER = [...SELF_HIRED_HEADER, '備註', '職位(參考，不用填)', '性別(參考，不用填)', '離職(參考，不用填)', '列印蓋章日期(自動計算，不用填)'];
+const ANNUAL_FULL_HEADER = [...ANNUAL_HEADER, '備註', '職位(參考，不用填)', '性別(參考，不用填)', '列印蓋章日期(自動計算，不用填)'];
+
+/** 範本：全部工作表、每一欄都填好範例（範例是虛構的教師，請刪除後再填入真正的資料）。 */
+export function buildAllTemplateSheets(): NamedSheet[] {
+  const hint16 = (text: string) => [text, ...Array(SERVICE_CERT_HEADER.length - 1).fill('')];
+  return [
+    {
+      name: SERVICE_CERT_SHEET_NAME,
+      aoa: [
+        SERVICE_CERT_HEADER,
+        hint16('↓從第2列開始才是資料。日期請用「2016/2/27」或Excel日期格式。自聘/離職欄有打「V」才算是；沒打就留空。聘用結果填「待定／已發聘／不續聘」。範例資料請刪除後再填入真正的教師。'),
+        [1, 'V', '', '王大明', '1985/7/26', '台灣', '男', '中學部', '教師', '2016/2/27', '2019/6/30', '2021/8/1', '2023/7/31', '2024/8/1', '', '三段任職範例（最後一段仍在職）', '已發聘'],
+        [2, 'V', 'V', '李小華', '1990/3/15', '緬甸', '女', '小學部', '教師', '2018/5/1', '2020/4/30', '2020/9/1', '2022/4/30', '2023/5/1', '2025/4/30', '三段任職範例（自聘、已離職）', '待定'],
+        [3, '', '', '陳美玲', '1978/11/3', '泰國', '女', '辦公室', '辦公室主任', '2020/5/1', '2027/4/30', '', '', '', '', '非教師職稱、不續聘範例（離職日期到了才轉離職）', '不續聘'],
+      ],
+    },
+    {
+      name: SELF_HIRED_LETTER_SHEET_NAME,
+      aoa: [
+        SELF_FULL_HEADER,
+        [SELF_NOTE_HINT, ...Array(SELF_FULL_HEADER.length - 1).fill('')],
+        [1, '王大明', 1, '2027/1/1', '2027/12/31', '2026/4/30', '自聘範例（在職）', '教師', '男', '否', '2026/4/30'],
+        [2, '李小華', 1, '2027/1/1', '2027/12/31', '2026/4/30', '自聘範例（已離職者）', '教師', '女', 'V', '2026/4/30'],
+      ],
+    },
+    {
+      name: ANNUAL_LETTER_SHEET_NAME,
+      aoa: [
+        ANNUAL_FULL_HEADER,
+        [ANNUAL_NOTE_HINT, ...Array(ANNUAL_FULL_HEADER.length - 1).fill('')],
+        [1, '王大明', 1, '2026/5/1', '2027/4/30', '當年聘書範例', '教師', '男', '2026/4/30'],
+      ],
+    },
+    {
+      name: SCHOOL_SETTINGS_SHEET_NAME,
+      aoa: [
+        ['項目', '內容（僅供參考，上傳時不會變更；要修改請到「列印」分頁的學校固定資料）'],
+        ['校名', '泰國清萊雲南會館附屬華雲學校'],
+        ['校長姓名', '董嬌玫'],
+        ['董事長姓名', '顏協清'],
+        ['聯絡電話', '053734209'],
+        ['地址', '618 M6 Mae Sai Chiang Rai Thai 57130'],
+      ],
+    },
+  ];
+}
+
+/** 目前資料：全部項目（歷年教師資料、自聘教師聘書、當年教師聘書、學校固定資料），可修改後直接再上傳。 */
+export async function fetchAllCurrentSheets(): Promise<NamedSheet[]> {
+  const cert = await fetchCurrentServiceCertSheet();
+  const out: NamedSheet[] = [cert];
+  const now = new Date();
+  for (const category of ['自聘教師聘書', '當年教師聘書'] as const) {
+    const rows = (await listMergedAppointmentRows(category)).map(applyDefaultTermDates);
+    if (category === '自聘教師聘書') {
+      out.push({
+        name: SELF_HIRED_LETTER_SHEET_NAME,
+        aoa: [
+          SELF_FULL_HEADER,
+          ...rows.map((r) => [r.seq_no, r.name, r.term_no, r.start_date, r.end_date, r.issued_date, r.note, r.title, r.gender, r.resigned ? 'V' : '', appointmentIssueDate(r, now)]),
+        ],
+      });
+    } else {
+      out.push({
+        name: ANNUAL_LETTER_SHEET_NAME,
+        aoa: [
+          ANNUAL_FULL_HEADER,
+          ...rows.map((r) => [r.seq_no, r.name, r.term_no, r.start_date, r.end_date, r.note, r.title, r.gender, appointmentIssueDate(r, now)]),
+        ],
+      });
+    }
+  }
+  const { getTeacherLetterSettings } = await import('./teacherLetterSettings');
+  const s = await getTeacherLetterSettings();
+  out.push({
+    name: SCHOOL_SETTINGS_SHEET_NAME,
+    aoa: [
+      ['項目', '內容（僅供參考，上傳時不會變更；要修改請到「列印」分頁的學校固定資料）'],
+      ['校名', s.school_name_zh], ['校長姓名', s.principal_name], ['董事長姓名', s.chairman_name], ['聯絡電話', s.phone], ['地址', s.address],
+    ],
+  });
+  return out;
+}
+
+/** 上傳整份下載檔：依工作表名稱分流（先歷年教師資料，再自聘、當年；學校固定資料不處理）。
+ *  只有一張名稱對不上的工作表時，當成歷年教師資料（舊範本相容）。 */
+export async function uploadAllSheets(sheets: { name: string; rows: any[][] }[], createdBy?: string | null): Promise<UploadResult> {
+  const byName = (n: string) => sheets.find((s) => s.name.replace(/\(現況\)$/, '') === n);
+  const certSheet = byName(SERVICE_CERT_SHEET_NAME) ?? (sheets.length === 1 ? sheets[0] : undefined);
+  const selfSheet = byName(SELF_HIRED_LETTER_SHEET_NAME);
+  const annualSheet = byName(ANNUAL_LETTER_SHEET_NAME);
+  const total: UploadResult = { successCount: 0, updatedCount: 0, errors: [] };
+  const add = (label: string, r: UploadResult) => {
+    total.successCount += r.successCount;
+    total.updatedCount = (total.updatedCount ?? 0) + (r.updatedCount ?? 0);
+    total.errors.push(...r.errors.map((e) => `[${label}] ${e}`));
+  };
+  if (certSheet) add(SERVICE_CERT_SHEET_NAME, await uploadServiceCertSheet(certSheet.rows, createdBy));
+  if (selfSheet) add(SELF_HIRED_LETTER_SHEET_NAME, await uploadAppointmentLetterSheet(selfSheet.rows, '自聘教師聘書', createdBy));
+  if (annualSheet) add(ANNUAL_LETTER_SHEET_NAME, await uploadAppointmentLetterSheet(annualSheet.rows, '當年教師聘書', createdBy));
+  if (!certSheet && !selfSheet && !annualSheet) total.errors.push('找不到可處理的工作表（工作表名稱要是「歷年教師資料」「自聘教師聘書」「當年教師聘書」）');
+  return total;
+}

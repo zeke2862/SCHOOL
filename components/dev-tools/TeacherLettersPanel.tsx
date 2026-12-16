@@ -16,9 +16,10 @@ import {
   type RenewalDecision,
   RenewalStatus,
   MergedAppointmentRow,
-  downloadServiceCertTemplate,
-  uploadServiceCertSheet,
-  fetchCurrentServiceCertSheet,
+  buildAllTemplateSheets,
+  fetchAllCurrentSheets,
+  uploadAllSheets,
+  applyDefaultTermDates,
   listServiceCertRows,
   listMergedAppointmentRows,
   saveServiceCertRow,
@@ -26,10 +27,9 @@ import {
   deleteServiceCertRow,
   deleteAppointmentLetterRow,
   computeServiceDuration,
-  defaultTermDatesForCategory,
 } from '@/lib/teacherLetters';
 import { getTeacherLetterSettings, saveTeacherLetterSettings, TeacherLetterSettings } from '@/lib/teacherLetterSettings';
-import { buildCertificateContent, buildAppointmentContent, appointmentIssueDate, isTeacherTitle } from '@/lib/teacherLetterContent';
+import { buildCertificateContent, buildAppointmentContent, appointmentIssueDate } from '@/lib/teacherLetterContent';
 import { buildTeacherLetterCompareReport, CompareReport } from '@/lib/teacherLetterCompare';
 import { supabase } from '@/lib/supabaseClient';
 import { showPdfInWindow } from '@/lib/pdfPreview';
@@ -64,12 +64,19 @@ async function downloadSheet(sheet: { name: string; aoa: any[][] }) {
   await XLSX.writeFile(wb, `${sheet.name}.xlsx`);
 }
 
-async function readFirstSheetRows(file: File): Promise<any[][]> {
+/** 多個工作表存成同一個 Excel 檔（全部聘書項目一起下載用） */
+async function downloadWorkbook(sheets: { name: string; aoa: any[][] }[], filename: string) {
   const XLSX = await import('@/lib/xlsxLite');
-  const buf = await file.arrayBuffer();
-  const wb = await XLSX.read(buf, { type: 'array' });
-  const sheet = wb.Sheets[wb.SheetNames[0]];
-  return XLSX.utils.sheet_to_json(sheet, { header: 1, defval: null }) as any[][];
+  const wb = XLSX.utils.book_new();
+  for (const s of sheets) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(s.aoa), s.name.slice(0, 31));
+  await XLSX.writeFile(wb, filename);
+}
+
+/** 讀出整個 Excel 的所有工作表（名稱＋列） */
+async function readAllSheetRows(file: File): Promise<{ name: string; rows: any[][] }[]> {
+  const XLSX = await import('@/lib/xlsxLite');
+  const wb = await XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  return wb.SheetNames.map((name) => ({ name, rows: XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, defval: null }) as any[][] }));
 }
 
 export default function TeacherLettersPanel({ userId }: { userId: string | null }) {
@@ -241,15 +248,13 @@ function ServiceCertSection({ userId }: { userId: string | null }) {
   };
 
   async function handleUploadFile(file: File) {
-    const rowsRaw = await readFirstSheetRows(file);
-    const result = await uploadServiceCertSheet(rowsRaw, userId);
+    const result = await uploadAllSheets(await readAllSheetRows(file), userId);
     reload();
     return result;
   }
 
   async function handleDownloadCurrent() {
-    const sheet = await fetchCurrentServiceCertSheet();
-    downloadSheet(sheet);
+    await downloadWorkbook(await fetchAllCurrentSheets(), '聘書資料_全部_現況.xlsx');
   }
 
   async function handleSave(row: ServiceCertRow) {
@@ -314,10 +319,10 @@ function ServiceCertSection({ userId }: { userId: string | null }) {
         任職/離職日期最多3段（供中途離職又回聘的情況使用），下方列表的「在職時間」欄位是自動結算的總年數/月數/日數。
       </p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
-        <TemplateDownloadButton label="下載歷年教師資料範本" onClick={downloadServiceCertTemplate} />
-        <TemplateDownloadButton label="下載目前資料(現況)" onClick={handleDownloadCurrent} />
+        <TemplateDownloadButton label="下載範本（全部項目、各欄都有範例）" onClick={() => downloadWorkbook(buildAllTemplateSheets(), '聘書資料_全部_範本.xlsx')} />
+        <TemplateDownloadButton label="下載目前資料（全部項目）" onClick={handleDownloadCurrent} />
       </div>
-      <ExcelUploadButton label="批次上傳／修正歷年教師資料（同姓名重複上傳＝更新既有資料，不會產生重複列）" onFile={handleUploadFile} />
+      <ExcelUploadButton label="批次上傳／修正（整份下載檔直接上傳：歷年教師資料、自聘教師聘書、當年教師聘書依工作表分流；同姓名重複上傳＝更新既有資料，不會產生重複列）" onFile={handleUploadFile} />
 
       <div style={{ marginTop: 16 }}>
         <button
@@ -507,17 +512,6 @@ function ServiceCertForm({
 // 聘期預設值（自聘＝下一年1/1~12/31；當年＝今年5/1~明年4/30）統一放在
 // lib/teacherLetters.ts 的 defaultTermDatesForCategory()（批次上傳沒填起迄時也是用同一套），
 // 這裡的 applyDefaultTermDates 只在起迄都沒填時套用預設值，不會覆蓋已填的資料。
-function applyDefaultTermDates(row: MergedAppointmentRow): MergedAppointmentRow {
-  // 聘期：自聘教師聘書沒填時自動帶「1 年」；當年教師聘書教師職稱一律 1 年（不論資料庫裡舊資料填幾年），
-  // 非教師職稱先不填（留空，之後再補）
-  const withTerm =
-    row.category === '當年教師聘書'
-      ? { ...row, term_no: isTeacherTitle(row.title) ? 1 : null }
-      : { ...row, term_no: row.term_no ?? 1 };
-  if (row.start_date || row.end_date) return withTerm;
-  return { ...withTerm, ...defaultTermDatesForCategory(row.category) };
-}
-
 function PrintSection({ userId }: { userId: string | null }) {
   const [category, setCategory] = useState<LetterCategory | '在/離職證明'>('在/離職證明');
   const [certRows, setCertRows] = useState<ServiceCertRow[]>([]);
