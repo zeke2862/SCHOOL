@@ -92,12 +92,12 @@ export default function HistoryQueryPage() {
     const totalMap = new Map<string, number | null>();
     const rankMap = new Map<string, number | null>();
     if (!subjectOnly && ids.length > 0) {
-      const [{ data: tRows }, { data: rRows }] = await Promise.all([
-        supabase.from('student_total_scores').select('enrollment_id, total_score').in('enrollment_id', ids),
-        supabase.from('class_rankings').select('enrollment_id, class_rank').in('enrollment_id', ids),
-      ]);
-      for (const r of (tRows ?? []) as any[]) totalMap.set(r.enrollment_id, r.total_score);
-      for (const r of (rRows ?? []) as any[]) rankMap.set(r.enrollment_id, r.class_rank);
+      // 一次取回該生各學期的總分與班排名（資料庫端只算同班同學，不重算全校）。
+      const { data: rk } = await supabase.rpc('history_ranks', { p_student_no: no });
+      for (const r of (rk ?? []) as any[]) {
+        totalMap.set(r.enrollment_id, r.total_score);
+        rankMap.set(r.enrollment_id, r.class_rank);
+      }
     }
     for (const e of enrollRows ?? []) {
       const cls: any = (e as any).classes;
