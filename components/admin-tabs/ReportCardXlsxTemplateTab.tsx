@@ -99,8 +99,8 @@ export default function ReportCardXlsxTemplateTab() {
   return (
     <div style={{ maxWidth: 780 }}>
       <h2 style={{ fontSize: 13, color: 'var(--sub)', marginBottom: 12 }}>
-        「Excel 範本」是成績單的第三種輸出方式（原本的 PDF、Word 合併列印都不受影響，三種並存）。
-        跟 Word 合併列印不同：這裡不是重畫版面，是<strong>直接把資料填進您上傳的這份 Excel 檔案</strong>，
+        「Excel 範本」是成績單的第二種輸出方式（原本的 PDF 不受影響，兩種並存）。
+        這裡不是重畫版面，是<strong>直接把資料填進您上傳的這份 Excel 檔案</strong>，
         版面、顏色、框線、公式完全保留原樣，下載回來的檔案打開就跟您在 Excel 裡看到的一模一樣。
       </h2>
 

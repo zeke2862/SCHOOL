@@ -4,7 +4,6 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
 import { ReportCardDocument } from '@/lib/ReportCardDocument';
 import { getReportCardResult, canAccessClass, getActiveReportCardStyle } from '@/lib/reportCard';
-import { getActiveTemplateBuffer, mergeReportCardDocx } from '@/lib/reportCardDocxTemplate';
 import { getActiveXlsxTemplateBuffer, fillReportCardXlsx } from '@/lib/reportCardXlsxTemplate';
 
 export async function GET(req: NextRequest, { params: routeParams }: { params: Promise<{ enrollmentId: string }> }) {
@@ -69,10 +68,9 @@ export async function GET(req: NextRequest, { params: routeParams }: { params: P
     );
   }
 
-  // ---- 3. 輸出格式：預設是原本的 PDF（react-pdf），加上 ?format=docx 改成「Word
-  // 合併列印」，?format=xlsx 改成「直接套用學校 Excel 範本」——用管理員上傳的
-  // 範本（沒上傳過就用內建預設範本，就是學校提供的那份 Excel 檔案）。三種格式
-  // 資料來源完全一樣，只是排版引擎不同，PDF 那條路徑完全沒被動到。----
+  // ---- 3. 輸出格式：預設是 PDF（react-pdf），加上 ?format=xlsx 改成「直接套用學校 Excel 範本」——
+  // 用管理員上傳的範本（沒上傳過就用內建預設範本，就是學校提供的那份 Excel 檔案）。
+  // 兩種格式資料來源完全一樣，只是排版引擎不同。----
   const format = req.nextUrl.searchParams.get('format');
   if (format === 'xlsx') {
     const templateBuffer = await getActiveXlsxTemplateBuffer();
@@ -89,22 +87,6 @@ export async function GET(req: NextRequest, { params: routeParams }: { params: P
       },
     });
   }
-  if (format === 'docx') {
-    const templateBuffer = await getActiveTemplateBuffer();
-    let docxBuffer: Buffer;
-    try {
-      docxBuffer = mergeReportCardDocx(templateBuffer, result.data);
-    } catch (err: any) {
-      return NextResponse.json({ error: '合併列印範本套用失敗：' + (err?.message ?? String(err)) }, { status: 500 });
-    }
-    return new NextResponse(new Uint8Array(docxBuffer), {
-      headers: {
-        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'Content-Disposition': `attachment; filename="report-card-${result.studentNo}.docx"`,
-      },
-    });
-  }
-
   const styleConfig = await getActiveReportCardStyle();
   const pdfBuffer = await renderToBuffer(<ReportCardDocument data={result.data} styleConfig={styleConfig} />);
 

@@ -16,7 +16,6 @@ const ClassResultsTab = dynamic(() => import('@/components/admin-tabs/ClassResul
 const SchoolRankingsTab = dynamic(() => import('@/components/admin-tabs/SchoolRankingsTab'), { loading: TabLoading });
 const HistoryTab = dynamic(() => import('@/components/admin-tabs/HistoryTab'), { loading: TabLoading });
 const BatchReportCardTab = dynamic(() => import('@/components/admin-tabs/BatchReportCardTab'), { loading: TabLoading });
-const ReportCardMergeTemplateTab = dynamic(() => import('@/components/admin-tabs/ReportCardMergeTemplateTab'), { loading: TabLoading });
 const ReportCardXlsxTemplateTab = dynamic(() => import('@/components/admin-tabs/ReportCardXlsxTemplateTab'), { loading: TabLoading });
 const ScoreSubmissionWindowsPage = dynamic(() => import('@/app/(app)/admin/score-submission-windows/page'), { loading: TabLoading });
 
@@ -53,7 +52,6 @@ export default function GradingHubPage() {
         windows: () => <ScoreSubmissionWindowsPage />,
         'batch-print': () => <BatchReportCardTab />,
         'report-card-style': () => <ReportCardStyleTab />,
-        'report-card-merge-template': () => <ReportCardMergeTemplateTab />,
         'report-card-xlsx-template': () => <ReportCardXlsxTemplateTab />,
       }}
     />

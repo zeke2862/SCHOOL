@@ -463,10 +463,10 @@ export default function ClassSummaryPage() {
     });
   }
 
-  async function handlePrintReportCard(enrollmentId: string, format: 'pdf' | 'docx' | 'xlsx' = 'pdf', sample = false) {
+  async function handlePrintReportCard(enrollmentId: string, format: 'pdf' | 'xlsx' = 'pdf', sample = false) {
     // 【2026-08-19】同一個「window.open 被瀏覽器靜靜擋掉」的問題（見上面
     // handleBatchPrintClass 的說明），這裡也一併修正：點擊當下先同步開好空白分頁。
-    // Word 合併列印（.docx）／Excel 範本（.xlsx）瀏覽器不會直接開啟預覽，開的
+    // Excel 範本（.xlsx）瀏覽器不會直接開啟預覽，開的
     // 空白分頁只是用來放「正在產生」的提示，實際檔案是直接觸發下載，跟 PDF
     // 那條路徑用同一組函式、只差在最後怎麼處理拿到的 blob。
     const printWindow = window.open('', '_blank');
@@ -474,7 +474,7 @@ export default function ClassSummaryPage() {
       alert('瀏覽器擋下了新分頁（彈出視窗封鎖），請到瀏覽器網址列允許本網站開啟彈出視窗後再試一次。');
       return;
     }
-    const formatLabel = format === 'docx' ? '（Word 合併列印）' : format === 'xlsx' ? '（Excel 範本）' : ' PDF';
+    const formatLabel = format === 'xlsx' ? '（Excel 範本）' : ' PDF';
     printWindow.document.write(`<p style="font-family:sans-serif;padding:24px">正在產生成績單${formatLabel}，請稍候…</p>`);
     try {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -503,7 +503,7 @@ export default function ClassSummaryPage() {
         return;
       }
       const blob = await res.blob();
-      if (format === 'docx' || format === 'xlsx') {
+      if (format === 'xlsx') {
         printWindow.close();
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -522,7 +522,7 @@ export default function ClassSummaryPage() {
 
   // 批次列印「目前這個班」全班成績單（導師印自己班、管理員印目前選到的班都能用）。
   // 教務部門要一次印多班／全校，請到「成績相關設定及查詢」→「批次列印成績單（多班／全校）」分頁。
-  async function handleBatchPrintClass(skipIncomplete = false, format: 'pdf' | 'docx' | 'xlsx' = 'pdf') {
+  async function handleBatchPrintClass(skipIncomplete = false, format: 'pdf' | 'xlsx' = 'pdf') {
     if (!classId) return;
     // 【2026-08-19 修正】「按了沒反應」的根因：window.open() 原本寫在 fetch 之後
     // （await 過網路請求才呼叫），瀏覽器的彈出視窗封鎖機制只認「使用者點擊當下、
@@ -538,7 +538,7 @@ export default function ClassSummaryPage() {
       alert('瀏覽器擋下了新分頁（彈出視窗封鎖），請到瀏覽器網址列允許本網站開啟彈出視窗後再試一次。');
       return;
     }
-    const formatLabel = format === 'docx' ? '（Word 合併列印）' : format === 'xlsx' ? '（Excel 範本）' : ' PDF';
+    const formatLabel = format === 'xlsx' ? '（Excel 範本）' : ' PDF';
     printWindow.document.write(`<p style="font-family:sans-serif;padding:24px">正在產生成績單${formatLabel}，請稍候…</p>`);
     try {
       const { data: sessionData } = await supabase.auth.getSession();
@@ -587,14 +587,14 @@ export default function ClassSummaryPage() {
       }
 
       const blob = await res.blob();
-      if (format === 'docx' || format === 'xlsx') {
+      if (format === 'xlsx') {
         printWindow.close();
         const a = document.createElement('a');
         const dUrl = URL.createObjectURL(blob);
         a.href = dUrl;
         // Excel 範本的批次列印是打包成 .zip（每位學生一個獨立檔案，見
         // app/api/reports/report-card/batch/route.tsx 的說明），不是單一 .xlsx。
-        a.download = format === 'xlsx' ? `report-cards-batch-${classId}.zip` : `report-cards-batch-${classId}.docx`;
+        a.download = `report-cards-batch-${classId}.zip`;
         a.click();
         URL.revokeObjectURL(dUrl);
         return;
@@ -632,7 +632,14 @@ export default function ClassSummaryPage() {
 
   return (
     <div style={{ maxWidth: 960, margin: '0 auto', padding: 24 }}>
-      <h1 style={{ fontSize: 16, marginBottom: 4 }}>{className || '班級'} 成績總表</h1>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 4 }}>
+        <h1 style={{ fontSize: 16, margin: 0 }}>{className || '班級'} 成績總表</h1>
+        {enrollments.length > 0 && (
+          <button onClick={handleDownloadExcel} className="no-print" style={{ fontSize: 12, padding: '4px 12px' }}>
+            📊 下載成績 Excel（{viewMode === 'all' ? '全部' : EXAM_TYPE_LABEL[viewMode]}）
+          </button>
+        )}
+      </div>
       <p style={{ fontSize: 12, color: 'var(--sub)', marginBottom: 8 }}>
         任課教師登入本頁時，只會看到自己授課科目的欄位；總分、排名、評語僅導師與管理員可見。
         {subjects.some((s) => ATTENDANCE_SUBJECT_NAMES.includes(s)) && (
@@ -659,12 +666,6 @@ export default function ClassSummaryPage() {
         }
       `}</style>
 
-      {enrollments.length > 0 && (
-        <button onClick={handleDownloadExcel} className="no-print" style={{ fontSize: 12, padding: '4px 12px', marginBottom: 12 }}>
-          📊 下載成績 Excel（{viewMode === 'all' ? '全部' : EXAM_TYPE_LABEL[viewMode]}）
-        </button>
-      )}
-
       {rankLoadError && (
         <p style={{ fontSize: 12, color: '#B3261E', background: '#FDECEA', border: '1px solid #f5c2c7', borderRadius: 8, padding: '8px 12px', marginBottom: 12 }}>
           ⚠️ {rankLoadError}（總分/排名欄位這次會顯示空白，麻煩把這則錯誤訊息回報）
@@ -678,38 +679,43 @@ export default function ClassSummaryPage() {
         </p>
       )}
 
-      {(termOptions.length > 1 || chosenTerm) && (
-        <label className="no-print" style={{ display: 'block', fontSize: 13, marginBottom: 12 }}>
-          檢視學期：
-          <select
-            value={chosenTerm ?? ''}
-            onChange={(e) => setChosenTerm(e.target.value || null)}
-            style={{ padding: 6, marginLeft: 6 }}
-          >
-            <option value="">目前學期（現行學籍）</option>
-            {Array.from(new Set([...termOptions, ...(chosenTerm ? [chosenTerm] : [])])).sort().map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-          {chosenTerm && <span style={{ marginLeft: 8, color: '#A36A00', fontSize: 12 }}>正在看過去學期的成績（唯讀參考）</span>}
-        </label>
-      )}
-
-      {(isAdmin || classOptions.length > 1) && classOptions.length > 0 && (
-        <select
-          value={classId ?? ''}
-          onChange={(e) => setClassId(e.target.value)}
-          className="no-print"
-          style={{ padding: 8, marginBottom: 16, width: '100%', maxWidth: 320 }}
-        >
-          {classOptions.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </select>
+      {((termOptions.length > 1 || chosenTerm) || ((isAdmin || classOptions.length > 1) && classOptions.length > 0)) && (
+        <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 12 }}>
+          {(termOptions.length > 1 || chosenTerm) && (
+            <label style={{ fontSize: 13 }}>
+              檢視學期：
+              <select
+                value={chosenTerm ?? ''}
+                onChange={(e) => setChosenTerm(e.target.value || null)}
+                style={{ padding: 6, marginLeft: 6 }}
+              >
+                <option value="">目前學期（現行學籍）</option>
+                {Array.from(new Set([...termOptions, ...(chosenTerm ? [chosenTerm] : [])])).sort().map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {(isAdmin || classOptions.length > 1) && classOptions.length > 0 && (
+            <label style={{ fontSize: 13 }}>
+              班級：
+              <select
+                value={classId ?? ''}
+                onChange={(e) => setClassId(e.target.value)}
+                style={{ padding: 6, marginLeft: 6, minWidth: 160 }}
+              >
+                {classOptions.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {chosenTerm && <span style={{ color: '#A36A00', fontSize: 12 }}>正在看過去學期的成績（唯讀參考）</span>}
+        </div>
       )}
 
       {classId && (
@@ -745,13 +751,6 @@ export default function ClassSummaryPage() {
             批次列印全班成績單（PDF）
           </button>
           <button
-            onClick={() => handleBatchPrintClass(false, 'docx')}
-            className="no-print"
-            style={{ fontSize: 12, padding: '4px 12px', borderRadius: 6, background: 'var(--primary)', color: '#fff', border: 'none' }}
-          >
-            批次列印全班成績單（Word 合併列印）
-          </button>
-          <button
             onClick={() => handleBatchPrintClass(false, 'xlsx')}
             className="no-print"
             style={{ fontSize: 12, padding: '4px 12px', borderRadius: 6, background: '#1E7B45', color: '#fff', border: 'none' }}
@@ -766,7 +765,7 @@ export default function ClassSummaryPage() {
       )}
 
       {canLock && (
-        <div className="no-print" style={{ marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="no-print" style={{ marginBottom: 16, display: 'flex', flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
           {!locksLoaded ? (
             <p style={{ fontSize: 13, color: 'var(--sub)', margin: 0 }}>鎖定狀態讀取中…</p>
           ) : (
@@ -780,7 +779,7 @@ export default function ClassSummaryPage() {
                   key={et}
                   onClick={() => handleLockExamType(et)}
                   disabled={locking === et}
-                  style={{ padding: '8px 16px', background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: 6, fontSize: 13, alignSelf: 'flex-start' }}
+                  style={{ padding: '8px 16px', background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: 6, fontSize: 13 }}
                 >
                   {locking === et ? '鎖定中…' : `確認送出並鎖定${et}（提前結束輸入）`}
                 </button>
@@ -1054,14 +1053,6 @@ export default function ClassSummaryPage() {
                         <span style={{ display: 'inline-flex', gap: 4 }}>
                           <button onClick={() => handlePrintReportCard(en.id)} className="no-print" style={{ fontSize: 12, padding: '2px 8px' }}>
                             列印
-                          </button>
-                          <button
-                            onClick={() => handlePrintReportCard(en.id, 'docx')}
-                            className="no-print"
-                            title="Word 合併列印"
-                            style={{ fontSize: 12, padding: '2px 8px', color: 'var(--primary-ink)', border: '1px solid var(--primary)', borderRadius: 4, background: 'var(--surface)' }}
-                          >
-                            Word
                           </button>
                           <button
                             onClick={() => handlePrintReportCard(en.id, 'xlsx')}

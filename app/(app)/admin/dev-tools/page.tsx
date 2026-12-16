@@ -93,7 +93,6 @@ export default function DevToolsPage() {
               ['排課工具專案 JSON、排課匯出 Excel', '自動排課、存檔到校務系統、歷史存檔', '/admin/scheduling-hub?tab=tool', '排課與代課中心 ①'],
               ['學校課表 Excel', '整批匯入／覆蓋全校課表', '/admin/scheduling-hub?tab=timetable', '排課與代課中心 ②'],
               ['課表資料整理', '清掉任課教師設定重複列', '/admin/scheduling-hub?tab=cleanup', '排課與代課中心 ⑥'],
-              ['成績單 Word 合併列印範本', '成績單合併列印', '/admin/grading?tab=report-card-merge-template', '成績單合併列印範本'],
               ['成績單 Excel 範本', '成績單 Excel 版型', '/admin/grading?tab=report-card-xlsx-template', '成績單 Excel 範本'],
               ['打卡機 CSV', '教職員打卡匯入與同步', '/admin/staff-clock', '教職員打卡管理'],
               ['老師的成績／出缺勤輸入表', '代老師補登、小範圍修正', '/admin/teacher-desk', '教師代辦專區'],

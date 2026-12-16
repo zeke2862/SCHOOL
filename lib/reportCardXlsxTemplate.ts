@@ -1,10 +1,10 @@
 import * as fs from 'fs';
-import { annualDisciplineBonus } from './promotion';
 import * as path from 'path';
 import ExcelJS from 'exceljs';
 import { supabaseAdmin } from './supabaseAdmin';
 import type { ReportCardData, TermBlock } from './ReportCardDocument';
-import { conductGradeLabel } from './ReportCardDocument';
+import { conductGradeLabel, annualTotal, annualAverage } from './ReportCardDocument';
+import { promotionSummary } from './promotion';
 
 // 範本「升留級」值的儲存格
 const PROMOTION_CELL = 'M14';
@@ -240,50 +240,92 @@ export async function fillReportCardXlsx(templateBuffer: Buffer, data: ReportCar
   setCell(detail, CLASS_RANK_SPRING_CELL, spring?.ready ? spring.classRank : null);
   setCell(detail, CLASS_RANK_FALL_CELL, fall?.ready ? fall.classRank : null);
 
-  // ---------- 升留級：範本原本只用學業平均判定，改成加上兩學期獎懲分的平均
-  // （規則見 lib/promotion.ts）；仍保留公式，老師在 Excel 裡改分數會跟著重算。----------
-  const bonus = annualDisciplineBonus(data.terms);
-  detail.getCell(PROMOTION_CELL).value = {
-    formula: `IF(N1="上學期","-",IF(K17="","",IF(ROUND(K17+(${bonus}),2)>=60,"升級","留級")))`,
-  } as any;
+  // ---------- 以下原本都是範本裡的公式；改成直接寫入「跟 PDF 成績單同一份資料算出的數值」，
+  // 檔案裡不留任何公式（數字、四捨五入方式都與 PDF 一致）。----------
+  const rnd = (n: number | null | undefined): number | null => (n === null || n === undefined ? null : Math.round(Number(n)));
+  const annual = (str: string): number | null => (str === '' ? null : Number(str));
 
-  // ---------- 操行成績：範本原本用舊算法（嘉獎1／小功3／大功9 乘次數），改成加上系統的
-  // 獎懲分（跟 PDF 同一個數字）；四個分項仍由公式平均，老師在 Excel 裡改分項會跟著重算。----------
-  for (const [col, range, term] of [['C', 'C19:D22', data.terms.上學期], ['G', 'G19:H22', data.terms.下學期]] as const) {
-    detail.getCell(`${col}${CONDUCT_OVERALL_ROW}`).value = {
-      formula: `IF(COUNT(${range})=0,"",AVERAGE(${range})+(${Number(term?.disciplineAdjustment ?? 0)}))`,
-    } as any;
+  // 科目：學期總分（四捨五入）、全學年（兩學期平均，兩位小數）
+  for (let i = 0; i < 10; i++) {
+    const row = SUBJECT_FIRST_ROW + i;
+    const s = spring?.ready ? spring.subjects[i] : undefined;
+    const f = fall?.ready ? fall.subjects[i] : undefined;
+    const subjectName = s?.subject ?? f?.subject ?? null;
+    setCell(detail, `C${row}`, rnd(s?.midterm));
+    setCell(detail, `D${row}`, rnd(s?.final));
+    setCell(detail, `E${row}`, rnd(s?.daily));
+    setCell(detail, `G${row}`, rnd(f?.midterm));
+    setCell(detail, `H${row}`, rnd(f?.final));
+    setCell(detail, `I${row}`, rnd(f?.daily));
+    setCell(detail, `F${row}`, rnd(s?.total));
+    setCell(detail, `J${row}`, rnd(f?.total));
+    setCell(detail, `K${row}`, subjectName && spring?.ready && fall?.ready ? annual(annualTotal(subjectName, data.terms)) : null);
   }
+  // 出缺席列
+  const attS = spring?.ready ? spring.attendanceScore : null;
+  const attF = fall?.ready ? fall.attendanceScore : null;
+  setCell(detail, `F${ATTENDANCE_SUBJECT_ROW}`, rnd(attS));
+  setCell(detail, `J${ATTENDANCE_SUBJECT_ROW}`, rnd(attF));
+  for (const col of ['C', 'D', 'E']) setCell(detail, `${col}${ATTENDANCE_SUBJECT_ROW}`, rnd(attS));
+  for (const col of ['G', 'H', 'I']) setCell(detail, `${col}${ATTENDANCE_SUBJECT_ROW}`, rnd(attF));
+  setCell(detail, `K${ATTENDANCE_SUBJECT_ROW}`, attS != null && attF != null ? annual(annualAverage(attS, attF)) : null);
+
+  // 學業平均
+  const avgS = spring?.ready ? spring.academicAverage : null;
+  const avgF = fall?.ready ? fall.academicAverage : null;
+  setCell(detail, 'C17', rnd(avgS?.midterm));
+  setCell(detail, 'D17', rnd(avgS?.final));
+  setCell(detail, 'E17', rnd(avgS?.daily));
+  setCell(detail, 'F17', rnd(avgS?.total));
+  setCell(detail, 'G17', rnd(avgF?.midterm));
+  setCell(detail, 'H17', rnd(avgF?.final));
+  setCell(detail, 'I17', rnd(avgF?.daily));
+  setCell(detail, 'J17', rnd(avgF?.total));
+  setCell(detail, 'K17', annual(annualAverage(avgS?.total, avgF?.total)));
+
+  // 操行：分項與總分四捨五入，全學年兩位小數
+  const condKeys = ['overall', 'politeness', 'dress', 'service', 'discipline'] as const;
+  condKeys.forEach((k, i) => {
+    const row = CONDUCT_OVERALL_ROW + i;
+    const sv = spring?.ready ? spring.conduct[k] : null;
+    const fv = fall?.ready ? fall.conduct[k] : null;
+    setCell(detail, `C${row}`, rnd(sv));
+    setCell(detail, `G${row}`, rnd(fv));
+    setCell(detail, `K${row}`, annual(annualAverage(sv, fv)));
+  });
+
+  // 出席／懲獎合計
+  for (const [item, row] of Object.entries(ATTENDANCE_ITEM_ROWS)) {
+    const a = spring?.ready ? spring.attendance[item as keyof typeof spring.attendance] : 0;
+    const b = fall?.ready ? fall.attendance[item as keyof typeof fall.attendance] : 0;
+    setCell(detail, `P${row}`, (a ?? 0) + (b ?? 0));
+  }
+  setCell(detail, 'N10', spring ? (spring.isPerfectAttendance ? '是' : '否') : '');
+  setCell(detail, 'O10', fall ? (fall.isPerfectAttendance ? '是' : '否') : '');
+  setCell(detail, 'P10', [spring, fall].filter((t) => t?.isPerfectAttendance).length || '');
+  for (const [item, row] of Object.entries(DISCIPLINE_ITEM_ROWS)) {
+    const a = spring?.ready ? spring.discipline[item as keyof typeof spring.discipline] : 0;
+    const b = fall?.ready ? fall.discipline[item as keyof typeof fall.discipline] : 0;
+    setCell(detail, `T${row}`, (a ?? 0) + (b ?? 0));
+  }
+
+  // 升留級：同 PDF（只有下學期成績單且兩學期都有成績才判定）
+  const promo = promotionSummary(data.currentTerm, data.terms);
+  setCell(detail, PROMOTION_CELL, promo ? promo.result : data.currentTerm === '上學期' ? '-' : '');
 
   // ---------- 導師評語 ----------
   setCell(detail, REMARK_CELL, data.remark || '');
 
-  // 範本裡的公式（總分/學業平均/操行成績/升留級/全勤判斷……）完全沒有動，
-  // 交給打開這份檔案的 Excel／Google 試算表／LibreOffice 自動重新計算。
-
-  // ---------- 強制「打開檔案時全部重新計算」----------
-  // 這裡發現一個重要的坑：範本檔案裡的公式儲存格，存檔時 Excel/LibreOffice 會把
-  // 「上次算出來的結果」一起快取進檔案；我們只是用程式改了輸入儲存格的值，
-  // 公式本身沒有變、ExcelJS 也不會自動幫忙重算，於是公式儲存格裡「快取的舊結果」
-  // 會原封不動留著。有些應用程式打開檔案時看到 fullCalcOnLoad 這個提示會主動
-  // 全部重算（設定見下面），但實測 LibreOffice 的無頭轉檔模式即使有這個提示也
-  // 不會重算——不能保證所有會拿去開這份檔案的軟體都會乖乖聽這個提示。
-  //
-  // 保險做法：乾脆不留「快取結果」——把每一個公式儲存格的舊快取值都清掉，只
-  // 留公式本身。這樣不管用哪套軟體打開，因為根本沒有舊結果可以顯示，一定會
-  // 自己重新算一遍，不會有僥倖顯示到舊快取的可能。
+  // 保險：把範本裡其餘還殘留的公式一律清成空白（範本內建的是範例學生的舊結果，不能留）。
   for (const sheet of [cover, detail]) {
     if (!sheet) continue;
     sheet.eachRow({ includeEmpty: false }, (row) => {
       row.eachCell({ includeEmpty: false }, (cell) => {
         const v = cell.value as any;
-        if (v && typeof v === 'object' && 'formula' in v && v.formula) {
-          cell.value = { formula: v.formula } as any;
-        }
+        if (v && typeof v === 'object' && ('formula' in v || 'sharedFormula' in v)) cell.value = null;
       });
     });
   }
-  wb.calcProperties.fullCalcOnLoad = true;
 
   const out = await wb.xlsx.writeBuffer();
   return Buffer.from(out as ArrayBuffer);

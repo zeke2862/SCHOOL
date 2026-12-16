@@ -30,6 +30,7 @@ export default function HistoryQueryPage() {
   const [candidates, setCandidates] = useState<{ student_no: string; name: string }[]>([]);
   const [records, setRecords] = useState<TermRecord[]>([]);
   const [searched, setSearched] = useState(false);
+  const [busy, setBusy] = useState(false);
   const { caps } = useCaps();
   // 教務處／訓導處／管理員看得到全校；其他人（導師、任課老師）只看得到自己班上或任教的學生，
   // 查不到時多半是「沒有權限」而不是「真的沒有紀錄」，所以要分開提示。
@@ -46,28 +47,35 @@ export default function HistoryQueryPage() {
     setStudentName('');
     setSearched(true);
     if (!kw) return;
-    if (/^\d+$/.test(kw)) {
-      await loadHistory(kw);
-      return;
+    setBusy(true);
+    try {
+      if (/^\d+$/.test(kw)) {
+        await loadHistory(kw);
+        return;
+      }
+      const safe = kw.replace(/[%,()]/g, '');
+      const { data: found } = await supabase.from('students').select('student_no, name').ilike('name', `%${safe}%`).order('student_no').limit(30);
+      const list = (found ?? []) as { student_no: string; name: string }[];
+      if (list.length === 1) await loadHistory(list[0].student_no);
+      else setCandidates(list);
+    } finally {
+      setBusy(false);
     }
-    const safe = kw.replace(/[%,()]/g, '');
-    const { data: found } = await supabase.from('students').select('student_no, name').ilike('name', `%${safe}%`).order('student_no').limit(30);
-    const list = (found ?? []) as { student_no: string; name: string }[];
-    if (list.length === 1) await loadHistory(list[0].student_no);
-    else setCandidates(list);
+  }
+
+  async function pickCandidate(no: string) {
+    setBusy(true);
+    try { await loadHistory(no); } finally { setBusy(false); }
   }
 
   async function loadHistory(no: string) {
     setCandidates([]);
     setStudentNo(no);
-    const { data: student } = await supabase.from('students').select('name').eq('student_no', no).maybeSingle();
+    const [{ data: student }, { data: enrollRows }] = await Promise.all([
+      supabase.from('students').select('name').eq('student_no', no).maybeSingle(),
+      supabase.from('enrollments').select('id, term, classes(academic_year, class_name, grade_level)').eq('student_no', no).order('id'),
+    ]);
     setStudentName(student?.name ?? '');
-
-    const { data: enrollRows } = await supabase
-      .from('enrollments')
-      .select('id, term, classes(academic_year, class_name, grade_level)')
-      .eq('student_no', no)
-      .order('id');
 
     const results: TermRecord[] = [];
     const ids = (enrollRows ?? []).map((e: any) => e.id);
@@ -80,6 +88,17 @@ export default function HistoryQueryPage() {
         subjMap.set(r.enrollment_id, arr);
       }
     }
+    // 總分與班排名各用一次查詢取回全部學期（原本每學期各查兩次、依序等待，學期多時很慢）。
+    const totalMap = new Map<string, number | null>();
+    const rankMap = new Map<string, number | null>();
+    if (!subjectOnly && ids.length > 0) {
+      const [{ data: tRows }, { data: rRows }] = await Promise.all([
+        supabase.from('student_total_scores').select('enrollment_id, total_score').in('enrollment_id', ids),
+        supabase.from('class_rankings').select('enrollment_id, class_rank').in('enrollment_id', ids),
+      ]);
+      for (const r of (tRows ?? []) as any[]) totalMap.set(r.enrollment_id, r.total_score);
+      for (const r of (rRows ?? []) as any[]) rankMap.set(r.enrollment_id, r.class_rank);
+    }
     for (const e of enrollRows ?? []) {
       const cls: any = (e as any).classes;
       if (subjectOnly) {
@@ -89,16 +108,14 @@ export default function HistoryQueryPage() {
         });
         continue;
       }
-      const { data: totalRow } = await supabase.from('student_total_scores').select('total_score').eq('enrollment_id', e.id).maybeSingle();
-      const { data: rankRow } = await supabase.from('class_rankings').select('class_rank').eq('enrollment_id', e.id).maybeSingle();
       results.push({
         enrollment_id: e.id,
         academic_year: cls.academic_year,
         term: (e as any).term,
         class_name: cls.class_name,
         grade_level: cls.grade_level,
-        total_score: totalRow?.total_score ?? null,
-        class_rank: rankRow?.class_rank ?? null,
+        total_score: totalMap.get(e.id) ?? null,
+        class_rank: rankMap.get(e.id) ?? null,
         subjectScores: subjMap.get(e.id) ?? [],
       });
     }
@@ -133,7 +150,7 @@ export default function HistoryQueryPage() {
           <p style={{ fontSize: 13, color: 'var(--sub)', marginBottom: 6 }}>找到 {candidates.length} 位符合的學生，請點選要查詢的人：</p>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
             {candidates.map((c) => (
-              <button key={c.student_no} onClick={() => loadHistory(c.student_no)}
+              <button key={c.student_no} onClick={() => pickCandidate(c.student_no)}
                 style={{ padding: '6px 12px', border: '1px solid var(--line)', borderRadius: 6, background: '#fff', cursor: 'pointer', fontSize: 13 }}>
                 {c.name}（{c.student_no}）
               </button>
@@ -141,7 +158,8 @@ export default function HistoryQueryPage() {
           </div>
         </div>
       )}
-      {searched && records.length === 0 && candidates.length <= 1 && keyword.trim() !== '' && (
+      {busy && <p style={{ fontSize: 13, color: 'var(--sub)' }}>查詢中…</p>}
+      {!busy && searched && records.length === 0 && candidates.length <= 1 && keyword.trim() !== '' && (
         <p style={{ fontSize: 13, color: 'var(--sub)' }}>
           {!fullAccess
             ? '無相關查詢權限'

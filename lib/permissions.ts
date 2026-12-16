@@ -163,7 +163,6 @@ export const HUBS: HubDef[] = [
       { key: 'windows', label: '成績上傳時間設定', show: (c) => c.academic || c.discipline },
       { key: 'batch-print', label: '批次列印成績單', show: (c) => c.academicLead },
       { key: 'report-card-style', label: '成績單樣式設定', show: (c) => c.academicLead },
-      { key: 'report-card-merge-template', label: '成績單合併列印範本', show: (c) => c.academicLead },
       { key: 'report-card-xlsx-template', label: '成績單Excel範本', show: (c) => c.academicLead },
     ],
   },

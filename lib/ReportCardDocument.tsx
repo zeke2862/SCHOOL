@@ -412,7 +412,7 @@ function buildStyles(config: ReportCardStyleConfig) {
 //   小數點，跟上面「不是整數才印小數」的判斷剛好相反。
 // 這裡拆成兩支函式：fmtRounded()用在前者（四捨五入到整數），annualTotal()／
 // annualAverage()（下面兩支，专門給「全學年」欄用）改成固定 toFixed(2)。
-function fmtRounded(n: number | null | undefined): string {
+export function fmtRounded(n: number | null | undefined): string {
   if (n === null || n === undefined) return '';
   return String(Math.round(n));
 }
@@ -466,7 +466,7 @@ function round2(n: number): number {
 // 還沒有資料，學年成績欄一律顯示空白，不要顯示「只有上學期」的數字——避免
 // 看起來像是「這就是學年成績」造成誤會，等下學期資料真的登錄了，兩學期都有
 // 資料的時候才計算並顯示學年成績（上下學期簡單平均）。
-function annualTotal(subject: string, terms: ReportCardData['terms']): string {
+export function annualTotal(subject: string, terms: ReportCardData['terms']): string {
   const spring = terms.上學期?.subjects.find((x) => x.subject === subject)?.total;
   const fall = terms.下學期?.subjects.find((x) => x.subject === subject)?.total;
   if (spring == null || fall == null) return '';
@@ -475,7 +475,7 @@ function annualTotal(subject: string, terms: ReportCardData['terms']): string {
 
 // 通用版的「兩學期平均」，給學業平均/操行成績這幾列（不是逐科目、是單一數字）用。
 // 【2026-08-25 依回饋修正】同上，兩學期都有資料才顯示，否則空白。
-function annualAverage(spring: number | null | undefined, fall: number | null | undefined): string {
+export function annualAverage(spring: number | null | undefined, fall: number | null | undefined): string {
   if (spring == null || fall == null) return '';
   return round2((spring + fall) / 2).toFixed(2);
 }
@@ -1263,12 +1263,20 @@ function CoverPage({
             )}
           </View>
           <View style={{ alignItems: 'center' }}>
-            <Text style={{ fontSize: 13, lineHeight: 2.4, textAlign: 'center', marginBottom: -11 }}>
-              班級：　{data.gradeLevel}{data.className}{'\n'}
-              姓名：　{data.studentName}{'\n'}
-              座號：　{String(data.seatNo).padStart(2, '0')}{'\n'}
-              學號：　{data.studentNo}
-            </Text>
+            {/* 標籤（班級／姓名／座號／學號）固定寬度、靠左對齊成一直欄；後面的資料各自置中對齊。 */}
+            <View style={{ width: '88%', marginBottom: -11 }}>
+              {([
+                ['班級：', `${data.gradeLevel}${data.className}`],
+                ['姓名：', data.studentName],
+                ['座號：', String(data.seatNo).padStart(2, '0')],
+                ['學號：', data.studentNo],
+              ] as [string, string][]).map(([label, value]) => (
+                <View key={label} style={{ flexDirection: 'row', alignItems: 'center', height: 31 }}>
+                  <Text style={{ fontSize: 13, width: 48, textAlign: 'left' }}>{label}</Text>
+                  <Text style={{ fontSize: 13, flex: 1, textAlign: 'center' }}>{value}</Text>
+                </View>
+              ))}
+            </View>
           </View>
         </View>
 

@@ -16,7 +16,6 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
 import { ReportCardDocument } from '@/lib/ReportCardDocument';
 import { getReportCardResult, canAccessClass, getActiveReportCardStyle, createReportCardCache } from '@/lib/reportCard';
-import { getActiveTemplateBuffer, mergeReportCardDocx, mergeMultipleDocx } from '@/lib/reportCardDocxTemplate';
 import { getActiveXlsxTemplateBuffer, fillReportCardXlsx } from '@/lib/reportCardXlsxTemplate';
 import PizZip from 'pizzip';
 
@@ -95,7 +94,7 @@ export async function POST(req: NextRequest) {
   const notReady: { studentNo: string; studentName: string; reason: string }[] = [];
   const readyList: { enrollmentId: string; studentNo: string; studentName: string }[] = [];
 
-  // 每位學生的資料只組一次，後面 PDF/docx/xlsx 直接重用（原本判斷完又重查一遍）。
+  // 每位學生的資料只組一次，後面 PDF/xlsx 直接重用（原本判斷完又重查一遍）。
   // 學生之間分批同時處理；同班同學期共用的設定（比重/科目表/學期日期…）用 cache 只查一次。
   // 結果依原本的座號順序放回陣列，輸出順序不受同時處理影響。
   const cache = createReportCardCache();
@@ -128,9 +127,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '目前沒有任何學生可以產出成績單', notReady }, { status: 409 });
   }
 
-  // ---- 5. 輸出格式：預設 PDF，加上 ?format=docx 改成「Word 合併列印」批次版——
-  // 每位學生各自套用同一份範本合併出一份 .docx，再全部接成同一個檔案下載（每位
-  // 學生之間插入分頁），跟原本 PDF 批次列印「合併成一份檔案」的行為一致。
+  // ---- 5. 輸出格式：預設 PDF。
   // ?format=xlsx 改成「直接套用學校 Excel 範本」批次版——每位學生各自是一份
   // 完整、獨立可以開啟列印的 .xlsx（範本裡的公式各自獨立計算，不會互相干擾），
   // 但 Excel 檔案本身沒有「像 PDF 一樣把好幾份接成一份」這種概念，所以整批
@@ -170,35 +167,6 @@ export async function POST(req: NextRequest) {
     }
     return new NextResponse(new Uint8Array(zipBuffer), { headers: zipHeaders });
   }
-  if (format === 'docx') {
-    const templateBuffer = await getActiveTemplateBuffer();
-    const studentDocxBuffers: Buffer[] = [];
-    for (const item of readyList) {
-      const result = resultById.get(item.enrollmentId);
-      if (!result) continue;
-      try {
-        studentDocxBuffers.push(mergeReportCardDocx(templateBuffer, result.data));
-      } catch (err: any) {
-        return NextResponse.json({ error: `合併列印範本套用失敗（學生：${result.studentName}）：${err?.message ?? String(err)}` }, { status: 500 });
-      }
-    }
-    let mergedDocx: Buffer;
-    try {
-      mergedDocx = mergeMultipleDocx(studentDocxBuffers);
-    } catch (err: any) {
-      return NextResponse.json({ error: '批次合併失敗：' + (err?.message ?? String(err)) }, { status: 500 });
-    }
-    const docxHeaders: Record<string, string> = {
-      'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'Content-Disposition': `attachment; filename="report-cards-batch.docx"`,
-      'X-Total-Printed': String(readyList.length),
-    };
-    if (notReady.length > 0) {
-      docxHeaders['X-Skipped-Students'] = encodeURIComponent(JSON.stringify(notReady));
-    }
-    return new NextResponse(new Uint8Array(mergedDocx), { headers: docxHeaders });
-  }
-
   // ---- 5b. 逐一產生 PDF，再合併成一份（原本的輸出方式，維持不變）----
   const mergedPdf = await PDFDocument.create();
   const styleConfig = await getActiveReportCardStyle();
