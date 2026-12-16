@@ -8,6 +8,10 @@ import {
   LetterCategory,
   ServiceCertRow,
   RENEWAL_STATUSES,
+  applyRenewalDecision,
+  defaultDismissDate,
+  defaultRehireDate,
+  type RenewalDecision,
   RenewalStatus,
   MergedAppointmentRow,
   downloadServiceCertTemplate,
@@ -208,6 +212,7 @@ function ServiceCertSection({ userId }: { userId: string | null }) {
   const [editing, setEditing] = useState<ServiceCertRow | null>(null);
   const [adding, setAdding] = useState(false);
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
+  const [renewalOpenId, setRenewalOpenId] = useState<string | null>(null);
   const [teacherByUser, setTeacherByUser] = useState<Map<string, string>>(new Map());
 
   async function reload() {
@@ -257,6 +262,35 @@ function ServiceCertSection({ userId }: { userId: string | null }) {
     }
     setEditing(null);
     setAdding(false);
+    reload();
+  }
+
+  // 聘用結果按鈕：在職 → 續聘／解聘；離職 → 新聘。聘用結果、離職勾選、任職／離職日期一併更新，
+  // 聘書名單、在職年資、離職證明書都是用這些欄位算的，所以會自動跟著變（對應帳號不會動）。
+  async function handleRenewal(r: ServiceCertRow, decision: RenewalDecision) {
+    let date: string | undefined;
+    if (decision === '解聘') {
+      const input = window.prompt(`${r.name} 解聘：請輸入離職日期（YYYY-MM-DD）`, defaultDismissDate());
+      if (input === null) return;
+      date = input.trim();
+    } else if (decision === '新聘') {
+      const input = window.prompt(`${r.name} 新聘：請輸入起聘日期（YYYY-MM-DD）`, defaultRehireDate());
+      if (input === null) return;
+      date = input.trim();
+    }
+    const { row, error } = applyRenewalDecision(r, decision, date);
+    if (!row) {
+      alert(error ?? '無法更新');
+      return;
+    }
+    const summary = decision === '續聘' ? '聘用結果改為「已發聘」' : decision === '解聘' ? `聘用結果改為「不續聘」、標示離職，離職日期 ${date}` : `重新在職，起聘日期 ${date}，聘用結果改為「已發聘」`;
+    if (!confirm(`${r.name}：${decision}\n將會${summary}。確定嗎？`)) return;
+    const { error: saveError } = await saveServiceCertRow(row, userId);
+    if (saveError) {
+      alert('儲存失敗：' + saveError);
+      return;
+    }
+    setRenewalOpenId(null);
     reload();
   }
 
@@ -325,7 +359,27 @@ function ServiceCertSection({ userId }: { userId: string | null }) {
                         {r.start_date_3 ? `；${r.start_date_3} ~ ${r.end_date_3 ?? '(在職)'}` : ''}
                       </td>
                       <td style={tdStyle}>{computeServiceDuration(r, new Date()).label}</td>
-                      <td style={{ ...tdStyle, color: r.renewal_status === '不續聘' ? '#A32D2D' : r.renewal_status === '已發聘' ? '#2E7D32' : 'var(--sub)' }}>{r.renewal_status}</td>
+                      <td style={{ ...tdStyle, color: r.renewal_status === '不續聘' ? '#A32D2D' : r.renewal_status === '已發聘' ? '#2E7D32' : 'var(--sub)' }}>
+                        <button
+                          type="button"
+                          onClick={() => setRenewalOpenId(renewalOpenId === r.id ? null : (r.id ?? null))}
+                          style={{ fontSize: 12, cursor: 'pointer', padding: '2px 8px', color: 'inherit' }}
+                        >
+                          {r.resigned ? '離職' : r.renewal_status}
+                        </button>
+                        {renewalOpenId === r.id && (
+                          <div style={{ marginTop: 4, display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                            {r.resigned ? (
+                              <button type="button" onClick={() => handleRenewal(r, '新聘')} style={{ fontSize: 12, cursor: 'pointer' }}>新聘</button>
+                            ) : (
+                              <>
+                                <button type="button" onClick={() => handleRenewal(r, '續聘')} style={{ fontSize: 12, cursor: 'pointer' }}>續聘</button>
+                                <button type="button" onClick={() => handleRenewal(r, '解聘')} style={{ fontSize: 12, cursor: 'pointer' }}>解聘</button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </td>
                       <td style={tdStyle}>
                         {r.app_user_id ? (
                           <>

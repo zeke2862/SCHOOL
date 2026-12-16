@@ -533,6 +533,63 @@ export async function saveServiceCertRow(row: ServiceCertRow, createdBy?: string
   return { error: error?.message };
 }
 
+/* -------------------- 聘用結果按鈕：續聘／解聘／新聘（自動更新相關欄位） -------------------- */
+
+export type RenewalDecision = '續聘' | '解聘' | '新聘';
+
+/** 解聘生效日的預設值：目前這一聘期的結束日（每年 4/30）。 */
+export function defaultDismissDate(now = new Date()): string {
+  const y = now.getMonth() + 1 >= 5 ? now.getFullYear() + 1 : now.getFullYear();
+  return `${y}-04-30`;
+}
+
+/** 新聘（離職後回聘）起聘日的預設值：下一個 5/1。 */
+export function defaultRehireDate(now = new Date()): string {
+  const y = now.getMonth() + 1 >= 5 ? now.getFullYear() + 1 : now.getFullYear();
+  return `${y}-05-01`;
+}
+
+/** 依聘用結果決定，算出這位教師需要連動更新的欄位（不寫資料庫，純計算，方便檢查）：
+ *  - 續聘：聘用結果＝已發聘，確保為在職。
+ *  - 解聘：聘用結果＝不續聘、勾選離職，並把目前還沒結束的那一段任職補上離職日期（date）。
+ *  - 新聘：離職者回聘——在第一個空的任職期間欄位（第2、3段）填入起聘日期（date），
+ *    取消離職勾選、聘用結果＝已發聘。三段任職期間都用完時回傳錯誤。
+ *  聘書名單、在職年資、離職證明書都是從這幾個欄位算出來的，所以更新後自動跟著變。
+ *  不會動對應帳號（帳號停用／啟用仍由帳號管理處理）。 */
+export function applyRenewalDecision(row: ServiceCertRow, decision: RenewalDecision, date?: string): { row?: ServiceCertRow; error?: string } {
+  const next: ServiceCertRow = { ...row };
+  const lastSeg = next.start_date_3 ? 3 : next.start_date_2 ? 2 : next.start_date_1 ? 1 : 0;
+  const getEnd = (i: number) => (i === 1 ? next.end_date_1 : i === 2 ? next.end_date_2 : next.end_date_3);
+  if (decision === '續聘') {
+    next.renewal_status = '已發聘';
+    next.resigned = false;
+    return { row: next };
+  }
+  if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return { error: '日期格式要是 YYYY-MM-DD，例如 2027-04-30' };
+  if (decision === '解聘') {
+    if (lastSeg > 0 && !getEnd(lastSeg)) {
+      const start = (lastSeg === 1 ? next.start_date_1 : lastSeg === 2 ? next.start_date_2 : next.start_date_3) as string;
+      if (date < start) return { error: '離職日期不能早於起聘日期（' + start + '）' };
+      if (lastSeg === 1) next.end_date_1 = date;
+      else if (lastSeg === 2) next.end_date_2 = date;
+      else next.end_date_3 = date;
+    }
+    next.renewal_status = '不續聘';
+    next.resigned = true;
+    return { row: next };
+  }
+  // 新聘
+  const prevEnd = lastSeg > 0 ? getEnd(lastSeg) : null;
+  if (prevEnd && date <= prevEnd) return { error: '起聘日期要晚於上一段離職日期（' + prevEnd + '）' };
+  if (lastSeg === 0) next.start_date_1 = date;
+  else if (!next.start_date_2) { next.start_date_2 = date; next.end_date_2 = null; }
+  else if (!next.start_date_3) { next.start_date_3 = date; next.end_date_3 = null; }
+  else return { error: '任職期間已經用滿 3 段，無法再新增，請改用「編輯」調整' };
+  next.resigned = false;
+  next.renewal_status = '已發聘';
+  return { row: next };
+}
+
 export async function deleteServiceCertRow(id: string): Promise<{ error?: string }> {
   const { error } = await supabase.from('teacher_service_certificates').delete().eq('id', id);
   return { error: error?.message };
