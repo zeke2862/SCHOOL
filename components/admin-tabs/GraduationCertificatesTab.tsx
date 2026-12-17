@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
-import { openGraduationPdf, latestPrincipal, todayBangkok } from '@/lib/graduationClient';
+import { openGraduationPdf, latestPrincipal, letterPrincipal, todayBangkok } from '@/lib/graduationClient';
 
 type Cand = {
   enrollmentId: string; studentNo: string; name: string; className: string; seatNo: number; status: string;
@@ -19,12 +19,14 @@ export default function GraduationCertificatesTab() {
   const [issueDate, setIssueDate] = useState('');
   const [principal, setPrincipal] = useState('');
   const [settingsSaved, setSettingsSaved] = useState(false);
+  const [letterName, setLetterName] = useState('');
   const [cands, setCands] = useState<Cand[]>([]);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
 
   useEffect(() => {
+    letterPrincipal().then(setLetterName);
     resolveCurrentTerm().then((c) => c && setYear(c.academic_year));
   }, []);
   useEffect(() => {
@@ -112,9 +114,11 @@ export default function GraduationCertificatesTab() {
         <select value={level} onChange={(e) => setLevel(e.target.value as any)} style={{ padding: 6 }}><option>小學</option><option>初中</option><option>高中</option></select>
         <label>證書日期 <input type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} style={{ padding: 5 }} /></label>
         <label>校長 <input value={principal} onChange={(e) => setPrincipal(e.target.value)} style={{ width: 100, padding: 6 }} /></label>
+        <button onClick={() => letterName && setPrincipal(letterName)} disabled={!letterName} title="帶入「聘書」設定裡的校長姓名" style={{ padding: '6px 10px' }}>同步聘書校長{letterName ? `（${letterName}）` : ''}</button>
         <button onClick={saveSettings} style={{ padding: '6px 12px' }}>{settingsSaved ? '更新設定' : '儲存設定'}</button>
         <button onClick={load} disabled={busy} style={{ padding: '6px 14px', background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: 6 }}>載入畢業班名單</button>
       </div>
+      {letterName && principal.trim() !== letterName && <p style={{ fontSize: 12, color: '#b45309', marginBottom: 6 }}>注意：這裡的校長（{principal || '未填'}）和聘書設定的校長（{letterName}）不同；證書登記後姓名就固定了。</p>}
       {msg && <p style={{ fontSize: 13, color: 'var(--primary-ink)', marginBottom: 8 }}>{msg}</p>}
       {cands.length > 0 && (
         <>
