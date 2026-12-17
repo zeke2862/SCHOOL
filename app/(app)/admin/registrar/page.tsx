@@ -12,6 +12,8 @@ const StudentsImportTab = dynamic(() => import('@/components/admin-tabs/Students
 const StudentsStatusChangeTab = dynamic(() => import('@/components/admin-tabs/StudentsStatusChangeTab'), { loading: TabLoading });
 const StudentsTransferTab = dynamic(() => import('@/components/admin-tabs/StudentsTransferTab'), { loading: TabLoading });
 const StudentsPromotionTab = dynamic(() => import('@/components/admin-tabs/StudentsPromotionTab'), { loading: TabLoading });
+const GraduationCertificatesTab = dynamic(() => import('@/components/admin-tabs/GraduationCertificatesTab'), { loading: TabLoading });
+const GraduatesDirectoryTab = dynamic(() => import('@/components/admin-tabs/GraduatesDirectoryTab'), { loading: TabLoading });
 const GradeProgressionTab = dynamic(() => import('@/components/admin-tabs/GradeProgressionTab'), { loading: TabLoading });
 const DocumentsPage = dynamic(() => import('@/app/(app)/admin/students/documents/page'), { loading: TabLoading });
 const PortalAccountsPage = dynamic(() => import('@/app/(app)/admin/students/portal-accounts/page'), { loading: TabLoading });
@@ -29,6 +31,8 @@ export default function RegistrarHubPage() {
         'status-change': () => <StudentsStatusChangeTab />,
         transfer: () => <StudentsTransferTab />,
         promotion: () => <StudentsPromotionTab />,
+        'graduation-certs': () => <GraduationCertificatesTab />,
+        graduates: () => <GraduatesDirectoryTab />,
         'grade-progression': () => <GradeProgressionTab />,
         documents: () => <DocumentsPage />,
         'portal-accounts': () => <PortalAccountsPage />,

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>華雲學校 歷年畢業生查詢</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; font-size: 14px; color: #222; background: #f4f6f9; }
+  header { background: #2f5d8a; color: #fff; padding: 10px 16px; display: flex; align-items: baseline; gap: 16px; }
+  header h1 { margin: 0; font-size: 18px; }
+  header .meta { font-size: 12px; opacity: .85; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 16px; background: #fff; border-bottom: 1px solid #d8dee6; align-items: center; }
+  .bar input[type=search] { width: 320px; padding: 7px 10px; font-size: 15px; border: 1px solid #9aa8b8; border-radius: 6px; }
+  .bar select { padding: 6px; border: 1px solid #9aa8b8; border-radius: 6px; }
+  .bar label { font-size: 13px; color: #444; }
+  main { display: grid; grid-template-columns: 1fr 380px; gap: 12px; padding: 12px 16px; height: calc(100vh - 112px); }
+  .list { background: #fff; border: 1px solid #d8dee6; border-radius: 8px; overflow: auto; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid #eceff3; text-align: left; white-space: nowrap; }
+  thead th { position: sticky; top: 0; background: #eef2f7; font-size: 13px; z-index: 1; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: #f1f7ff; }
+  tbody tr.sel { background: #dbeafe; }
+  tr.void td { color: #999; text-decoration: line-through; }
+  .tag { display: inline-block; padding: 1px 6px; border-radius: 10px; font-size: 11px; background: #fde68a; color: #6b4e00; margin-left: 4px; }
+  .tag.ok { background: #d1fae5; color: #065f46; } .tag.re { background: #fecaca; color: #7f1d1d; } .tag.lg { background: #e5e7eb; color: #374151; }
+  .detail { background: #fff; border: 1px solid #d8dee6; border-radius: 8px; padding: 14px; overflow: auto; }
+  .detail h2 { margin: 0 0 8px; font-size: 20px; }
+  .detail dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 8px; margin: 8px 0; }
+  .detail dt { color: #666; } .detail dd { margin: 0; }
+  button { padding: 8px 14px; border: 0; border-radius: 6px; background: #2f5d8a; color: #fff; font-size: 14px; cursor: pointer; }
+  button.sec { background: #e5e9ef; color: #222; }
+  button:disabled { background: #c4cbd4; cursor: default; }
+  .hint { color: #777; font-size: 12px; margin-top: 8px; }
+  .warn { background: #fff7e0; border: 1px solid #f0d78c; padding: 8px; border-radius: 6px; margin: 8px 0; font-size: 13px; }
+  #sheet { display: none; }
+  /* 成績單（列印用） */
+  .tr-page { width: 190mm; margin: 0 auto; font-family: "DFKai-SB", "標楷體", "Microsoft JhengHei", serif; color: #000; }
+  .tr-page h1 { text-align: center; font-size: 22pt; letter-spacing: 8px; margin: 0; }
+  .tr-page h3 { text-align: center; font-size: 12pt; margin: 4px 0 14px; font-weight: normal; }
+  .tr-info { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 12px; font-size: 11pt; margin-bottom: 10px; border: 1px solid #000; padding: 6px 8px; }
+  .tr-term { margin: 12px 0 4px; font-size: 12pt; font-weight: bold; }
+  .tr-page table { border: 1px solid #000; font-size: 11pt; }
+  .tr-page th, .tr-page td { border: 1px solid #000; padding: 3px 6px; text-align: center; white-space: normal; }
+  .tr-page th { background: #eee; }
+  .tr-foot { display: flex; justify-content: space-between; margin-top: 26px; font-size: 11pt; }
+  @media print {
+    body { background: #fff; }
+    header, .bar, main { display: none !important; }
+    #sheet { display: block; }
+    @page { size: A4; margin: 12mm; }
+    .tr-page { page-break-after: always; } .tr-page:last-child { page-break-after: auto; }
+    .tr-page th { background: #eee !important; -webkit-print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<header><h1>華雲學校 歷年畢業生查詢</h1><span class="meta" id="meta"></span></header>
+<div class="bar">
+  <input type="search" id="q" placeholder="輸入姓名、學號、班級、字號（例：馬凱、1478、忠班）" autofocus>
+  <select id="fLevel"><option value="">全部學段</option><option>小學</option><option>初中</option><option>高中</option></select>
+  <select id="fYear"><option value="">全部畢業年</option></select>
+  <select id="fKind"><option value="">全部證書</option><option value="正式">正式證書</option><option value="補發">補發證書</option></select>
+  <label><input type="checkbox" id="fTr"> 只看有成績單的</label>
+  <label><input type="checkbox" id="fVoid"> 顯示已作廢</label>
+  <span id="count" class="meta" style="color:#444"></span>
+</div>
+<main>
+  <div class="list"><table>
+    <thead><tr><th>姓名</th><th>畢業年</th><th>學段</th><th>屆</th><th>班級</th><th>座號</th><th>學號</th><th>證書字號</th><th>類別</th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table></div>
+  <div class="detail" id="detail"><div class="hint">在左邊點選一位畢業生。</div></div>
+</main>
+<div id="sheet"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+let G = [], T = {}, SCHOOL = {}, sameName = new Map(), shown = [], selected = null;
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+(async function init() {
+  const d = await window.api.loadData();
+  G = (d.graduates || []).map((g) => ({ ...g, _k: [g.name, g.student_no, g.class_name, g.cert_no, g.level, g.origin].join(' ').toLowerCase() }));
+  T = d.transcripts || {}; SCHOOL = d.school || {};
+  for (const g of G) sameName.set(g.name, (sameName.get(g.name) || 0) + 1);
+  const years = [...new Set(G.map((g) => g.graduation_year).filter(Boolean))].sort((a, b) => b - a);
+  $('fYear').innerHTML += years.map((y) => `<option>${y}</option>`).join('');
+  $('meta').textContent = `共 ${G.length} 筆　資料夾：${d.dir}`;
+  if (!G.length) $('detail').innerHTML = '<div class="warn">找不到 data/graduates.json。請先執行 npm run data:legacy 產生資料。</div>';
+  for (const id of ['q', 'fLevel', 'fYear', 'fKind', 'fTr', 'fVoid']) $(id).addEventListener('input', render);
+  render();
+})();
+
+// 學號曾被不同人重複使用，所以成績資料必須「學號＋姓名」都對得上才算同一個人
+function hasTr(g) { const t = g.student_no && T[g.student_no]; return !!(t && t.name === g.name && t.terms && t.terms.length); }
+
+function render() {
+  const q = $('q').value.trim().toLowerCase();
+  const lv = $('fLevel').value, yr = $('fYear').value, kd = $('fKind').value, onlyTr = $('fTr').checked, showVoid = $('fVoid').checked;
+  const words = q.split(/\s+/).filter(Boolean);
+  shown = G.filter((g) => (showVoid || g.status !== '作廢') && (!lv || g.level === lv) && (!yr || String(g.graduation_year) === yr)
+    && (!kd || g.kind === kd) && (!onlyTr || hasTr(g)) && words.every((w) => g._k.includes(w)))
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant') || (a.graduation_year || 0) - (b.graduation_year || 0));
+  $('count').textContent = `符合 ${shown.length} 筆`;
+  $('rows').innerHTML = shown.slice(0, 500).map((g, i) => `<tr data-i="${i}" class="${g.status === '作廢' ? 'void' : ''} ${selected === g.id ? 'sel' : ''}">
+    <td>${esc(g.name)}${sameName.get(g.name) > 1 ? `<span class="tag">同名${sameName.get(g.name)}</span>` : ''}</td>
+    <td>${esc(g.graduation_year ?? '')}</td><td>${esc(g.level)}</td><td>${esc(g.round_no ?? '')}</td><td>${esc(g.class_name ?? '')}</td><td>${esc(g.seat_no ?? '')}</td>
+    <td>${esc(g.student_no ?? '')}</td><td>${esc(g.cert_no ?? '（未登錄）')}</td>
+    <td>${g.cert_type ? `<span class="tag ${g.cert_type === '畢業' ? 'ok' : 're'}">${esc(g.cert_type)}</span>` : ''}${g.kind === '補發' ? '<span class="tag re">補發</span>' : ''}${g.is_legacy ? '<span class="tag lg">舊證書</span>' : ''}</td>
+    <td>${hasTr(g) ? '成績單' : ''}</td></tr>`).join('') + (shown.length > 500 ? `<tr><td colspan="10" class="hint">只顯示前 500 筆，請再縮小條件。</td></tr>` : '');
+}
+$('rows').addEventListener('click', (e) => {
+  const tr = e.target.closest('tr[data-i]'); if (!tr) return;
+  const g = shown[+tr.dataset.i]; selected = g.id; render(); showDetail(g);
+});
+
+function showDetail(g) {
+  const same = G.filter((x) => x.name === g.name && x.id !== g.id);
+  const t = hasTr(g);
+  $('detail').innerHTML = `<h2>${esc(g.name)}</h2>
+    <dl><dt>畢業年</dt><dd>${esc(g.graduation_year ?? '不詳')}（${esc(g.level)}第 ${esc(g.round_no ?? '?')} 屆）</dd>
+    <dt>班級／座號</dt><dd>${esc(g.class_name ?? '—')} ／ ${esc(g.seat_no ?? '—')}</dd>
+    <dt>學號</dt><dd>${esc(g.student_no || '—')}</dd><dt>性別</dt><dd>${esc(g.gender || '—')}</dd><dt>祖籍</dt><dd>${esc(g.origin || '—')}</dd>
+    <dt>證書字號</dt><dd>${esc(g.cert_no || '（未登錄，待查紙本登記簿）')}</dd><dt>類別</dt><dd>${esc(g.cert_type || '未記載')}${g.kind === '補發' ? '（補發）' : ''}</dd>
+    <dt>發證日</dt><dd>${esc(g.issue_date || '—')}</dd><dt>狀態</dt><dd>${esc(g.status)}</dd></dl>
+    ${same.length ? `<div class="warn"><b>同名同姓還有 ${same.length} 筆</b>，請用畢業年／班級／座號確認是不是同一人：<br>${same.slice(0, 8).map((x) => `${esc(x.graduation_year ?? '?')}年 ${esc(x.level)} ${esc(x.class_name ?? '')} ${esc(x.seat_no ?? '')}號`).join('<br>')}</div>` : ''}
+    <div style="margin:10px 0 4px"><label>補發成績單字號：<input id="reNo" placeholder="補字第2026001號（空白＝一般成績單）" style="width:230px;padding:5px"></label></div>
+    <button id="btnTr" ${t ? '' : 'disabled'}>列印成績單</button> <button id="btnPdf" class="sec" ${t ? '' : 'disabled'}>存成 PDF</button>
+    ${t ? '' : '<div class="hint">這位畢業生沒有電子成績資料（新系統上線前畢業，或尚未匯出），無法印成績單。</div>'}`;
+  if (t) {
+    $('btnTr').onclick = async () => { buildSheet(g); await window.api.print(); };
+    $('btnPdf').onclick = async () => { buildSheet(g); const f = await window.api.savePdf(`成績單_${g.name}_${g.student_no}.pdf`); if (f) alert('已存到：' + f); };
+  }
+}
+
+function buildSheet(g) {
+  const reNo = ($('reNo') && $('reNo').value.trim()) || '';
+  const tr = T[g.student_no]; const fmt = (v) => (v === null || v === undefined || v === '' ? '' : v);
+  const terms = tr.terms.slice().sort((a, b) => a.academic_year - b.academic_year || (a.term === '上學期' ? -1 : 1));
+  const today = new Date(); const dstr = `${today.getFullYear()}年${today.getMonth() + 1}月${today.getDate()}日`;
+  $('sheet').innerHTML = `<div class="tr-page">
+    <h1>${reNo ? '補發成績單' : '成　績　單'}</h1>${reNo ? `<h3 style="margin:0 0 2px">${esc(reNo)}</h3>` : ''}<h3>${esc(SCHOOL.name || '泰國清萊雲南會館附屬美賽華雲學校')}</h3>
+    <div class="tr-info"><div>姓名：${esc(g.name)}</div><div>學號：${esc(g.student_no)}</div><div>性別：${esc(g.gender || '')}</div><div>畢業年：${esc(g.graduation_year ?? '')}</div>
+      <div>學段：${esc(g.level)}部</div><div>證書：${esc(g.cert_no || '')}</div><div>類別：${esc(g.cert_type || '')}</div><div></div></div>
+    ${terms.map((t) => `<div class="tr-term">${esc(t.academic_year)} 學年度 ${esc(t.term)}　${esc(t.class_name || '')}　座號 ${esc(fmt(t.seat_no))}${t.rank ? `　班排名 ${esc(t.rank)}／${esc(t.class_size || '')}` : ''}</div>
+      <table><thead><tr><th>科目</th><th>期中考</th><th>期末考</th><th>平時分</th></tr></thead><tbody>
+      ${t.subjects.map((s) => `<tr><td>${esc(s.subject)}</td><td>${esc(fmt(s.midterm))}</td><td>${esc(fmt(s.final))}</td><td>${esc(fmt(s.daily))}</td></tr>`).join('')}
+      ${t.total != null ? `<tr><th>學期總分</th><td colspan="3"><b>${esc(t.total)}</b></td></tr>` : ''}</tbody></table>`).join('')}
+    <div class="tr-foot"><div>製表日期：${dstr}</div><div>教務處（蓋章）：＿＿＿＿＿＿＿＿＿＿</div></div></div>`;
+}
+</script>
+</body>
+</html>

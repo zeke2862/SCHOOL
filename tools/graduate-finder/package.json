@@ -1,0 +1,17 @@
+{
+  "name": "graduate-finder",
+  "version": "1.0.0",
+  "description": "華雲學校 歷年畢業生查詢與成績單列印（離線桌面程式）",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "data:legacy": "node build-data.mjs",
+    "data:export": "node export-from-supabase.mjs",
+    "pack": "powershell -ExecutionPolicy Bypass -File make-portable.ps1"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "@electron/packager": "^18.3.0"
+  }
+}

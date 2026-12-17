@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<title>畢業證書列印</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; font-size: 14px; color: #222; background: #f4f6f9; }
+  header { background: #2f5d8a; color: #fff; padding: 10px 16px; font-size: 18px; font-weight: bold; }
+  .wrap { display: grid; grid-template-columns: 330px 1fr; gap: 12px; padding: 12px; height: calc(100vh - 46px); }
+  .panel { background: #fff; border: 1px solid #d8dee6; border-radius: 8px; padding: 12px; overflow: auto; }
+  .panel h3 { margin: 12px 0 6px; font-size: 14px; border-bottom: 1px solid #e3e8ee; padding-bottom: 4px; }
+  .panel h3:first-child { margin-top: 0; }
+  label { display: block; margin: 6px 0 2px; font-size: 12px; color: #555; }
+  input[type=text], input[type=date], input[type=number], select { width: 100%; padding: 6px; border: 1px solid #9aa8b8; border-radius: 5px; font-size: 14px; }
+  button { padding: 7px 12px; border: 0; border-radius: 6px; background: #2f5d8a; color: #fff; cursor: pointer; font-size: 13px; margin: 3px 3px 3px 0; }
+  button.sec { background: #e5e9ef; color: #222; }
+  button:disabled { background: #c4cbd4; cursor: default; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 5px 7px; border-bottom: 1px solid #eceff3; text-align: left; white-space: nowrap; font-size: 13px; }
+  thead th { position: sticky; top: 0; background: #eef2f7; }
+  .hint { color: #777; font-size: 12px; line-height: 1.6; }
+  .warn { color: #b45309; }
+  .img-prev { height: 46px; vertical-align: middle; border: 1px solid #ddd; margin-left: 6px; }
+  #sheet { display: none; }
+
+  /* ===== 證書頁 ===== */
+  .page { width: 210mm; height: 297mm; position: relative; overflow: hidden; background: #fff; page-break-after: always; color: #000; font-family: "DFKai-SB", "BiauKai", "標楷體", "Microsoft JhengHei", serif; }
+  .page:last-child { page-break-after: auto; }
+  .frame { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .logo { position: absolute; left: 50%; top: 22mm; width: 30mm; height: 30mm; transform: translateX(-50%); object-fit: contain; }
+  .ctitle { position: absolute; left: 0; right: 0; top: 62mm; text-align: center; font-size: 40pt; font-weight: bold; letter-spacing: 10pt; }
+  .cnum { position: absolute; left: 25mm; top: 92mm; font-size: 11pt; }
+  .photo { position: absolute; right: 25mm; top: 96mm; width: 34mm; height: 45mm; border: 1px dashed #555; display: flex; align-items: center; justify-content: center; font-size: 9pt; color: #888; }
+  .photo img { width: 100%; height: 100%; object-fit: cover; }
+  .cbody { position: absolute; left: 25mm; right: 25mm; top: 105mm; font-size: 17pt; line-height: 2.2; }
+  .cbody b { font-weight: bold; }
+  .cthis { position: absolute; left: 0; right: 0; top: 172mm; text-align: center; font-size: 20pt; font-weight: bold; letter-spacing: 6pt; }
+  .cschool { position: absolute; left: 0; right: 0; top: 188mm; text-align: center; font-size: 15pt; line-height: 2.2; }
+  .cprin { position: absolute; left: 0; right: 0; top: 218mm; text-align: center; font-size: 15pt; }
+  .cprin b { font-size: 22pt; letter-spacing: 4pt; margin-left: 6mm; }
+  .cdate { position: absolute; left: 0; right: 0; top: 240mm; text-align: center; font-size: 14pt; letter-spacing: 2pt; }
+  /* ===== 成績單頁 ===== */
+  .tpage { width: 210mm; min-height: 297mm; padding: 14mm 16mm; background: #fff; page-break-after: always; font-family: "DFKai-SB", "標楷體", "Microsoft JhengHei", serif; color: #000; }
+  .tpage h1 { text-align: center; font-size: 22pt; letter-spacing: 8pt; margin: 0; }
+  .tpage .sub { text-align: center; margin: 4px 0 12px; font-size: 12pt; }
+  .tinfo { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid #000; padding: 6px 8px; font-size: 11pt; margin-bottom: 8px; }
+  .tterm { font-weight: bold; margin: 10px 0 3px; font-size: 12pt; }
+  .tpage table { border: 1px solid #000; }
+  .tpage th, .tpage td { border: 1px solid #000; text-align: center; padding: 3px 6px; font-size: 11pt; white-space: normal; }
+  .tpage th { background: #eee; }
+  .tfoot { display: flex; justify-content: space-between; margin-top: 24px; font-size: 11pt; }
+  @media print {
+    body { background: #fff; } header, .wrap { display: none !important; } #sheet { display: block; }
+    @page { size: A4; margin: 0; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<header id="hd">畢業證書列印</header>
+<div class="wrap">
+  <div class="panel" id="side">
+    <h3>1. 學校與證書設定</h3>
+    <label>校名第一行</label><input type="text" id="s_school1" value="（校名第一行，例：○○基金會）">
+    <label>校名第二行</label><input type="text" id="s_school2" value="（校名第二行，例：○○學校）">
+    <label>證書字別（證書編號前綴）</label>
+    <div class="row2"><input type="text" id="s_p_小學" value="小學字" title="小學"><input type="text" id="s_p_初中" value="初中字" title="初中"></div>
+    <input type="text" id="s_p_高中" value="高中字" style="margin-top:4px" title="高中">
+    <label>「華雲證字：」這類前導文字</label><input type="text" id="s_lead" value="證字：">
+    <div class="row2"><div><label>發證日期</label><input type="date" id="s_date"></div><div><label>校長姓名</label><input type="text" id="s_principal"></div></div>
+    <div class="row2"><div><label>及格分（升級成績）</label><input type="number" id="s_pass" value="60"></div><div><label>修業年數預設</label><input type="text" id="s_years" value="小學6,初中3,高中3"></div></div>
+    <h3>2. 圖片</h3>
+    <button class="sec" id="b_logo">選校徽</button><img id="p_logo" class="img-prev" style="display:none">
+    <button class="sec" id="b_frame">選邊框圖（選用）</button><img id="p_frame" class="img-prev" style="display:none">
+    <div class="hint">沒選邊框圖時，用程式畫的金色雙線框。照片資料夾裡放「學號.jpg」就會自動印在照片框。</div>
+    <button class="sec" id="b_photo">選照片資料夾</button> <span id="photoDir" class="hint"></span>
+    <label><input type="checkbox" id="s_showPhoto" checked> 印照片框</label>
+    <h3>3. 匯入資料</h3>
+    <button id="b_roster">匯入名冊 Excel</button>
+    <span id="b_scores_wrap"><button class="sec" id="b_scores">匯入成績 Excel</button></span>
+    <div class="hint" id="importInfo">範例檔在 sample 資料夾（名冊範例.xlsx、成績範例.xlsx）。</div>
+    <h3>4. 已登記字號</h3>
+    <div class="hint" id="regInfo"></div>
+    <button class="sec" id="b_regcsv">匯出登記簿 CSV</button>
+    <div class="hint">⚠ 這個程式沒有登入、沒有權限管制，誰拿到程式與資料夾都能印。請放在專人保管的電腦，並自行加上校印／簽名管理。</div>
+  </div>
+  <div class="panel">
+    <div style="margin-bottom:8px">
+      <button id="b_all" class="sec">全選</button><button id="b_none" class="sec">取消</button>
+      <button id="b_print">列印選取的證書</button>
+      <button id="b_print_t" style="display:none">列印選取的證書＋成績單</button>
+      <button id="b_only_t" class="sec" style="display:none">只印成績單</button>
+      <button id="b_pdf" class="sec">存成 PDF</button>
+      <span id="count" class="hint"></span>
+    </div>
+    <table><thead><tr><th></th><th>學號</th><th>姓名</th><th>學段</th><th>班別</th><th>升級成績</th><th>類別</th><th>字號</th><th>缺資料</th><th id="th_t" style="display:none">成績</th></tr></thead><tbody id="rows"></tbody></table>
+    <div class="hint" id="empty">尚未匯入名冊。名冊欄位：學號、中文姓名、性別、民族、籍貫（省）、籍貫（縣市）、出生日期、學段、班別、修業年數、升級成績、證書類別（後兩欄可只填一個；都沒填就在表格裡自己選）。</div>
+  </div>
+</div>
+<div id="sheet"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+let CFG = {}, S = {}, REG = [], R = [], SC = {}, photoDir = '';
+const SETTING_IDS = ['s_school1', 's_school2', 's_p_小學', 's_p_初中', 's_p_高中', 's_lead', 's_date', 's_principal', 's_pass', 's_years'];
+
+(async function init() {
+  CFG = await window.api.config(); S = await window.api.loadSettings(); REG = await window.api.loadRegister();
+  document.title = $('hd').textContent = CFG.appName;
+  for (const id of SETTING_IDS) { if (S[id] != null) $(id).value = S[id]; $(id).addEventListener('change', saveSettings); }
+  if (!$('s_date').value) $('s_date').value = `${new Date().getFullYear()}-03-31`;
+  if (S.logo) { $('p_logo').src = S.logo; $('p_logo').style.display = ''; }
+  if (S.frame) { $('p_frame').src = S.frame; $('p_frame').style.display = ''; }
+  photoDir = S.photoDir || ''; $('photoDir').textContent = photoDir; $('s_showPhoto').checked = S.showPhoto !== false;
+  $('s_showPhoto').addEventListener('change', saveSettings);
+  if (!CFG.transcript) { $('b_scores_wrap').style.display = 'none'; } else { $('b_print_t').style.display = ''; $('b_only_t').style.display = ''; $('th_t').style.display = ''; }
+  regInfo(); render();
+})();
+
+function saveSettings() {
+  for (const id of SETTING_IDS) S[id] = $(id).value;
+  S.photoDir = photoDir; S.showPhoto = $('s_showPhoto').checked;
+  window.api.saveSettings(S);
+}
+function regInfo() { $('regInfo').textContent = `目前登記 ${REG.length} 張。字號依「字別＋發證年＋3碼流水」遞增，同一人同學段重印不會換號。`; }
+$('b_logo').onclick = async () => { const d = await window.api.pickImage('選校徽'); if (d) { S.logo = d; $('p_logo').src = d; $('p_logo').style.display = ''; saveSettings(); } };
+$('b_frame').onclick = async () => { const d = await window.api.pickImage('選證書邊框圖（整頁 A4 比例）'); if (d) { S.frame = d; $('p_frame').src = d; $('p_frame').style.display = ''; saveSettings(); } };
+$('b_photo').onclick = async () => { const d = await window.api.pickFolder(); if (d) { photoDir = d; $('photoDir').textContent = d; saveSettings(); } };
+
+// ---------- 匯入 ----------
+const pick = (o, ...names) => { for (const n of names) for (const k of Object.keys(o)) if (k.replace(/[（）()]/g, '') === n.replace(/[（）()]/g, '')) return o[k]; return ''; };
+$('b_roster').onclick = async () => {
+  const r = await window.api.importExcel('選擇名冊 Excel'); if (!r) return;
+  R = r.rows.map((o, i) => ({
+    id: i, no: pick(o, '學號'), name: pick(o, '中文姓名', '姓名'), gender: pick(o, '性別'), ethnicity: pick(o, '民族'),
+    prov: pick(o, '籍貫省', '籍貫（省）'), county: pick(o, '籍貫縣市', '籍貫（縣市）'), origin0: pick(o, '籍貫'),
+    dob: pick(o, '出生日期'), level: pick(o, '學段') || '小學', cls: pick(o, '班別'), years: pick(o, '修業年數'), score: pick(o, '升級成績'), type: pick(o, '證書類別'),
+    sel: true,
+  })).filter((x) => x.name);
+  R.forEach((x) => { x.type = x.type || (x.score !== '' && !isNaN(Number(x.score)) ? (Number(x.score) >= Number($('s_pass').value) ? '畢業' : '結業') : ''); });
+  $('importInfo').textContent = `已匯入 ${R.length} 位：${r.file}`; render();
+};
+$('b_scores').onclick = async () => {
+  const r = await window.api.importExcel('選擇成績 Excel'); if (!r) return;
+  SC = {};
+  for (const o of r.rows) {
+    const no = pick(o, '學號'); if (!no) continue;
+    const ay = pick(o, '學年度'), tm = pick(o, '學期'); const key = `${ay}|${tm}`;
+    ((SC[no] ||= {})[key] ||= { year: ay, term: tm, subjects: [] }).subjects.push({ subject: pick(o, '科目'), mid: pick(o, '期中考', '期中'), fin: pick(o, '期末考', '期末'), daily: pick(o, '平時分', '平時') });
+  }
+  $('importInfo').textContent += `\n成績：${Object.keys(SC).length} 位。`; render();
+};
+
+const yearsOf = (level, given) => { if (given) return given; const m = $('s_years').value.split(',').map((x) => x.trim()).find((x) => x.startsWith(level)); return m ? m.replace(level, '') : '3'; };
+const originOf = (x) => (x.prov + x.county) || x.origin0;
+const missingOf = (x) => [!x.ethnicity && '民族', !originOf(x) && '籍貫', !x.dob && '出生日期', !x.gender && '性別'].filter(Boolean);
+const prefixOf = (level) => $('s_p_' + level)?.value || level + '字';
+const certYear = () => Number($('s_date').value.slice(0, 4));
+const regOf = (x) => REG.find((r) => r.no === x.no && r.name === x.name && r.level === x.level);
+function ageOf(dob, on) { if (!dob) return ''; const b = new Date(dob), d = new Date(on); if (isNaN(b)) return ''; let a = d.getFullYear() - b.getFullYear(); if (d.getMonth() < b.getMonth() || (d.getMonth() === b.getMonth() && d.getDate() < b.getDate())) a--; return a; }
+
+function render() {
+  $('empty').style.display = R.length ? 'none' : '';
+  $('rows').innerHTML = R.map((x) => { const reg = regOf(x); const m = missingOf(x);
+    return `<tr><td><input type="checkbox" data-id="${x.id}" ${x.sel ? 'checked' : ''}></td><td>${esc(x.no)}</td><td>${esc(x.name)}</td><td>${esc(x.level)}</td><td>${esc(x.cls)}</td><td>${esc(x.score)}</td>
+    <td><select data-type="${x.id}"><option value=""${x.type ? '' : ' selected'}>請選</option><option${x.type === '畢業' ? ' selected' : ''}>畢業</option><option${x.type === '結業' ? ' selected' : ''}>結業</option></select></td>
+    <td>${esc(reg ? reg.cert_no : '（列印時登記）')}</td><td class="warn">${m.join('、')}</td>${CFG.transcript ? `<td>${SC[x.no] ? '有' : ''}</td>` : ''}</tr>`; }).join('');
+  $('count').textContent = R.length ? `共 ${R.length} 位，已選 ${R.filter((x) => x.sel).length}` : '';
+}
+$('rows').addEventListener('change', (e) => {
+  const id = e.target.dataset.id, ty = e.target.dataset.type;
+  if (id != null) R[id].sel = e.target.checked; if (ty != null) R[ty].type = e.target.value; render();
+});
+$('b_all').onclick = () => { R.forEach((x) => (x.sel = true)); render(); };
+$('b_none').onclick = () => { R.forEach((x) => (x.sel = false)); render(); };
+
+// ---------- 證書與成績單頁面 ----------
+const DIG = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+const cn = (n) => (n < 10 ? DIG[n] : n < 20 ? '十' + (n % 10 ? DIG[n % 10] : '') : DIG[Math.floor(n / 10)] + '十' + (n % 10 ? DIG[n % 10] : ''));
+const cnDate = (iso) => { const [y, m, d] = iso.split('-').map(Number); return `公 元 ${String(y).split('').map((c) => DIG[+c]).join(' ')} 年 ${cn(m)} 月 ${cn(d)} 日`; };
+const defaultLogo = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" fill="none" stroke="#b91c1c" stroke-width="3"/><text x="50" y="58" text-anchor="middle" font-size="22" fill="#b91c1c" font-family="sans-serif">校徽</text></svg>');
+const vectorFrame = '<svg class="frame" viewBox="0 0 210 297" preserveAspectRatio="none"><g fill="none" stroke="#C8993A"><rect x="9" y="9" width="192" height="279" stroke-width=".8"/><rect x="12" y="12" width="186" height="273" stroke-width=".3"/>'
+  + [[9, 9, 1, 1], [201, 9, -1, 1], [9, 288, 1, -1], [201, 288, -1, -1]].map(([x, y, dx, dy]) => `<path stroke-width=".7" d="M ${x} ${y + dy * 25} Q ${x + dx * 2} ${y + dy * 2} ${x + dx * 25} ${y} M ${x + dx * 5} ${y + dy * 20} Q ${x + dx * 5} ${y + dy * 5} ${x + dx * 20} ${y + dy * 5}"/>`).join('') + '</g></svg>';
+
+async function certHtml(x) {
+  const reg = regOf(x), date = $('s_date').value;
+  const age = ageOf(x.dob, date), years = cn(Number(yearsOf(x.level, x.years)));
+  const photo = $('s_showPhoto').checked ? (await window.api.getPhoto(photoDir, x.no)) : null;
+  const tail = x.type === '畢業' ? '修業期滿，成績合格，准予畢業。' : '修業期滿，准予結業。';
+  return `<div class="page">${S.frame ? `<img class="frame" src="${S.frame}">` : vectorFrame}
+    <img class="logo" src="${S.logo || defaultLogo}">
+    <div class="ctitle">${esc((x.type + '證書').split('').join(' '))}</div>
+    <div class="cnum">${esc($('s_lead').value)}${esc(reg.cert_no)}　　學號：${esc(x.no)}</div>
+    ${$('s_showPhoto').checked ? `<div class="photo">${photo ? `<img src="${photo}">` : '照片'}</div>` : ''}
+    <div class="cbody">　　<b>${esc(x.name)}</b>同學，<b>${esc(x.gender || '　')}</b>，<b>${esc(x.ethnicity || '　　')}</b>，現年 ${esc(age || '　')} 歲，<br>祖籍<b>${esc(originOf(x) || '　　　')}</b>，在本校<b>${esc(x.level)}部</b><br><b>${years}年</b>${tail}</div>
+    <div class="cthis">此 證</div>
+    <div class="cschool">${esc($('s_school1').value)}<br>${esc($('s_school2').value)}</div>
+    <div class="cprin">校　長<b>${esc($('s_principal').value)}</b></div>
+    <div class="cdate">${cnDate(date)}</div></div>`;
+}
+function transHtml(x) {
+  const t = SC[x.no]; if (!t) return '';
+  const terms = Object.values(t).sort((a, b) => String(a.year).localeCompare(String(b.year)) || (a.term === '上學期' ? -1 : 1));
+  return `<div class="tpage"><h1>成　績　單</h1><div class="sub">${esc($('s_school1').value)} ${esc($('s_school2').value)}</div>
+  <div class="tinfo"><div>姓名：${esc(x.name)}</div><div>學號：${esc(x.no)}</div><div>學段：${esc(x.level)}部</div><div>班別：${esc(x.cls)}</div></div>
+  ${terms.map((m) => `<div class="tterm">${esc(m.year)} 學年度 ${esc(m.term)}</div><table><thead><tr><th>科目</th><th>期中考</th><th>期末考</th><th>平時分</th></tr></thead><tbody>${m.subjects.map((s) => `<tr><td>${esc(s.subject)}</td><td>${esc(s.mid)}</td><td>${esc(s.fin)}</td><td>${esc(s.daily)}</td></tr>`).join('')}</tbody></table>`).join('')}
+  <div class="tfoot"><div>製表日期：${new Date().toISOString().slice(0, 10)}</div><div>教務處（蓋章）：＿＿＿＿＿＿＿＿</div></div></div>`;
+}
+
+// 登記字號：同一人同學段已登記就沿用；否則依「字別＋發證年」取下一個流水號
+function assignNumbers(list) {
+  const y = certYear();
+  for (const x of list) {
+    if (regOf(x)) continue;
+    const p = prefixOf(x.level);
+    const seq = REG.filter((r) => r.prefix === p && r.year === y).reduce((m, r) => Math.max(m, r.seq), 0) + 1;
+    REG.push({ no: x.no, name: x.name, level: x.level, type: x.type, prefix: p, year: y, seq, cert_no: `${p}第${y}${String(seq).padStart(3, '0')}號`, date: $('s_date').value });
+  }
+}
+async function prepare(mode) {
+  const list = R.filter((x) => x.sel);
+  if (!list.length) { alert('請先勾選學生'); return null; }
+  if (mode !== 'T') {
+    if (list.some((x) => !x.type)) { alert('有學生還沒有「畢業／結業」類別，請先選好。'); return null; }
+    if (!$('s_date').value || !$('s_principal').value.trim()) { alert('請填發證日期與校長姓名'); return null; }
+    const miss = list.filter((x) => missingOf(x).length);
+    if (miss.length && !confirm(`${miss.length} 位缺民族／籍貫／出生日期等資料，證書上會空白。仍要列印並登記字號嗎？`)) return null;
+    if (!confirm(`將為 ${list.filter((x) => !regOf(x)).length} 位新登記字號（已登記的沿用原字號）。確定嗎？`)) return null;
+    assignNumbers(list); await window.api.saveRegister(REG); regInfo(); render();
+  }
+  let html = '';
+  for (const x of list) {
+    if (mode === 'C') html += await certHtml(x);
+    else if (mode === 'CT') { html += await certHtml(x) + transHtml(x); }
+    else html += transHtml(x);
+  }
+  if (!html) { alert('沒有可印的內容（沒有成績資料？）'); return null; }
+  $('sheet').innerHTML = html; return list;
+}
+$('b_print').onclick = async () => { if (await prepare('C')) await window.api.print(); };
+$('b_print_t').onclick = async () => { if (await prepare('CT')) await window.api.print(); };
+$('b_only_t').onclick = async () => { if (await prepare('T')) await window.api.print(); };
+$('b_pdf').onclick = async () => { if (await prepare(CFG.transcript ? 'CT' : 'C')) { const f = await window.api.savePdf('證書.pdf'); if (f) alert('已存到：' + f); } };
+$('b_regcsv').onclick = async () => {
+  const csv = ['字號,學號,姓名,學段,類別,發證日期', ...REG.map((r) => [r.cert_no, r.no, r.name, r.level, r.type, r.date].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','))].join('\n');
+  const f = await window.api.saveText('證書登記簿.csv', csv); if (f) alert('已存到：' + f);
+};
+</script>
+</body>
+</html>
