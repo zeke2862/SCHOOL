@@ -8,7 +8,7 @@ import { getHiddenStudentNos } from '@/lib/hiddenStudents';
 import { useIsMobile } from '@/lib/useIsMobile';
 import { departmentForGrade } from '@/lib/gradeMapping';
 import { getEffectivePeriodCount, WEEKDAY_LABELS } from '@/lib/periodConfig';
-import { resolveCurrentTerm } from '@/lib/academicTerm';
+import { resolveCurrentTerm, fetchAttendanceClasses } from '@/lib/academicTerm';
 import { fetchAllPaged } from '@/lib/schoolWideDataQueries';
 import { fetchAttendanceForStudents } from '@/lib/attendanceQueries';
 import { fetchAbsenceCounts } from '@/lib/absenceCounts';
@@ -446,11 +446,7 @@ function WeeklyAttendancePageInner() {
       setIsSysAdmin(admin && appUser.role === 'system_admin_s');
 
       if (admin) {
-        const { data: allClasses, error } = await supabase
-          .from('classes')
-          .select('id, academic_year, grade_level, class_name')
-          .order('academic_year', { ascending: false })
-          .order('grade_level');
+        const { data: allClasses, error } = await fetchAttendanceClasses();
         if (error) setLoadError('讀取班級清單失敗：' + error.message);
         const options: ClassOption[] = (allClasses ?? []).map((c: any) => ({
           id: c.id,

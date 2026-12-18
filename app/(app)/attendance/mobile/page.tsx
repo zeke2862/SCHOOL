@@ -8,7 +8,7 @@ import { fetchAbsenceCounts } from '@/lib/absenceCounts';
 import { getSiteContentMap } from '@/lib/siteContent';
 import { departmentForGrade } from '@/lib/gradeMapping';
 import { getEffectivePeriodCount } from '@/lib/periodConfig';
-import { resolveCurrentTerm } from '@/lib/academicTerm';
+import { resolveCurrentTerm, fetchAttendanceClasses } from '@/lib/academicTerm';
 import { loadPhotoUrls, type PhotoMap } from '@/lib/studentPhotos';
 import StudentPhoto from '@/components/StudentPhoto';
 import StatusChangeRequestPanel from '@/components/attendance/StatusChangeRequestPanel';
@@ -156,11 +156,7 @@ export default function MobileAttendancePage() {
       }
 
       if (admin) {
-        const { data: allClasses } = await supabase
-          .from('classes')
-          .select('id, academic_year, grade_level, class_name')
-          .order('academic_year', { ascending: false })
-          .order('grade_level');
+        const { data: allClasses } = await fetchAttendanceClasses();
         const options: ClassOption[] = (allClasses ?? []).map((c: any) => ({
           id: c.id,
           label: `${c.academic_year} ${c.grade_level}${c.class_name}`,

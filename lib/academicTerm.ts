@@ -77,6 +77,18 @@ export function estimateTermStart(academicYear: number, term: string): string {
 }
 
 /**
+ * 點名頁面的班級選單：只列目前學年度（含之後已建好的學年度），以前的學年度一律不顯示。
+ * 目前學年度改成下一年後，前一年會自動隱藏。查不到目前學年度時才不限制。
+ * 目前學年度排最前面，讓頁面預設選到的是現在的班級，而不是提早建好的下學年班級。
+ */
+export async function fetchAttendanceClasses() {
+  const year = (await resolveCurrentTerm())?.academic_year;
+  let q = supabase.from('classes').select('id, academic_year, grade_level, class_name').order('academic_year').order('grade_level');
+  if (year != null) q = q.gte('academic_year', year);
+  return q;
+}
+
+/**
  * 班級名冊（成績登錄、操行、成績單…）要顯示的學期。
  * 同一個班在「上學期」「下學期」各有一列學籍，上一個學期休學／轉學／退學的學生只有上學期那列，
  * 沒有依學期過濾的話，管理者會看到已經不在這學期的學生（也會看到每位學生重複兩次）。

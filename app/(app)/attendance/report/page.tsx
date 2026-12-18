@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { supabase, getCurrentAppUser, isAdminInCurrentView } from '@/lib/supabaseClient';
 import { getHiddenStudentNos } from '@/lib/hiddenStudents';
 import { fetchAttendanceForStudents } from '@/lib/attendanceQueries';
-import { resolveCurrentTerm, estimateTermStart } from '@/lib/academicTerm';
+import { resolveCurrentTerm, estimateTermStart, fetchAttendanceClasses } from '@/lib/academicTerm';
 import { getEffectivePeriodCount } from '@/lib/periodConfig';
 import { departmentForGrade } from '@/lib/gradeMapping';
 import ErrorBanner from '@/components/ErrorBanner';
@@ -63,18 +63,14 @@ function AttendanceReportPageInner() {
       setIsAdmin(admin);
 
       if (admin) {
-        const { data, error } = await supabase
-          .from('classes')
-          .select('id, academic_year, grade_level, class_name')
-          .order('academic_year', { ascending: false })
-          .order('grade_level');
+        const { data, error } = await fetchAttendanceClasses();
         if (error) {
           setLoadError('讀取班級清單失敗：' + error.message);
           return;
         }
         const options = (data ?? []).map((c: any) => ({ id: c.id, label: `${c.academic_year} ${c.grade_level}${c.class_name}` }));
         setClassOptions(options);
-        if (!classId && options.length > 0) setClassId(options[0].id);
+        if (options.length > 0 && !options.some((o) => o.id === classId)) setClassId(options[0].id);
         if (options.length === 0) setNoClass(true);
         return;
       }
