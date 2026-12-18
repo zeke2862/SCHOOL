@@ -56,10 +56,18 @@ function writeVerified(path, value) {
   return { bytes: buf.length, sha256: hash };
 }
 
+// 檢視表（由原始資料即時算出）不必備份，有些重算很久會讓整個備份逾時失敗；新增檢視表時補進這裡。
+const VIEWS = new Set([
+  'student_adjustments', 'subject_scores', 'subject_weighted_scores', 'student_base_scores', 'class_rankings',
+  'club_submission_status', 'grade_rankings', 'graduation_certificate_directory', 'student_absence_counts',
+  'students_exceeding_exam_deduction_threshold', 'teacher_schedule_conflicts', 'student_examtype_totals', 'student_total_scores',
+]);
+
 /** 向 API 要目前所有資料表與主鍵，之後新增的資料表會自動納入 */
 async function listTables() {
   const spec = await (await api('/rest/v1/')).json();
   return Object.entries(spec.definitions)
+    .filter(([name]) => !VIEWS.has(name))
     .map(([name, def]) => ({
       name,
       pk: Object.entries(def.properties).filter(([, p]) => p.description?.includes('<pk/>')).map(([c]) => c),

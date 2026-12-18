@@ -130,6 +130,11 @@ export const RESTORE_TABLES = [
   'comp_notices',
   'comp_staff',
   'comp_organizers',
+  // 畢業／結業證書（sql/177）：發證設定、字號登記簿、補發成績單、列印紀錄（父層在前）
+  'graduation_settings',
+  'graduation_certificates',
+  'transcript_reissues',
+  'graduation_print_log',
 ] as const;
 
 // 只備份、不還原（理由見檔案開頭）。
@@ -161,6 +166,7 @@ const MATCH_ALL_COLUMN: Record<string, string> = {
   game_profiles: 'teacher_id',
   student_photos: 'student_no',
   exam_seat_students: 'exam_room_seat_id',
+  graduation_settings: 'academic_year',
   comp_organizers: 'event_id', // 複合主鍵（event_id,user_id）
   comp_results: 'item_id', // 複合主鍵（item_id,registration_id）
 };
@@ -392,7 +398,11 @@ export async function restoreBackup(
 
   // 再插：依父層→子層順序，並且分批避免單次 payload 太大
   for (const table of tablesWithData) {
-    const rows = snapshot[table] as any[];
+    let rows = snapshot[table] as any[];
+    // 補發證書的 replaces_id 指向同一張表的原證書：原證書要先寫入，否則分批插入會違反外鍵
+    if (table === 'graduation_certificates') {
+      rows = [...rows].sort((a, b) => Number(!!a.replaces_id) - Number(!!b.replaces_id) || String(a.created_at).localeCompare(String(b.created_at)));
+    }
     if (rows.length === 0) {
       restoredTables.push(table);
       continue;
