@@ -28,8 +28,11 @@ const nextConfig = {
   // Vercel 的檔案追蹤抓不到動態載入的檔案，部署後會出現
   // 「Cannot load the standard font "Helvetica"」而回 500（本機因為 node_modules 完整所以測不出來）。
   // 這裡明確指定要把 pdfkit 的檔案包進所有產生 PDF 的 API。
+  // 新增產生 PDF 的 API 時，路徑一定要加進來（2026-12：補發成績單、在校成績單漏加，部署後 500）。
   outputFileTracingIncludes: {
     '/api/reports/**/*': ['./node_modules/pdfkit/js/**/*', './public/images/**/*', './public/fonts/*.ttf'],
+    '/api/admin/graduation/**/*': ['./node_modules/pdfkit/js/**/*', './public/images/**/*', './public/fonts/*.ttf'],
+    '/api/admin/transcript/**/*': ['./node_modules/pdfkit/js/**/*', './public/images/**/*', './public/fonts/*.ttf'],
   },
 
   // 型別錯誤與 ESLint 問題會讓建置失敗，避免有問題的版本被部署上線
