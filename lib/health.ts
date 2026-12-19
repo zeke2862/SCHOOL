@@ -83,6 +83,42 @@ export async function logHealth(admin: SupabaseClient, source: 'cron' | 'manual'
   await admin.from('system_health_log').delete().lt('checked_at', new Date(Date.now() - 90 * 86400000).toISOString());
 }
 
+/** 要用站內通知提醒開發人員的問題：空間快滿、備份沒做成 */
+const NOTIFY_KEYS = new Set(['storage', 'db_size', 'backup_missing', 'backup_stale', 'backup_verify']);
+const NOTIFY_CATEGORY = '系統警告';
+
+/**
+ * 空間快滿（≥70% 警告、≥90% 嚴重）或雲端備份沒做成時，發站內通知給開發人員（系統管理員 S）。
+ * 同樣的問題（同種類、同等級）7 天內只通知一次；問題升級（警告 → 嚴重）會立刻再通知。
+ * 回傳 notifiedKey 讓 logHealth 記下來，下次比對用。
+ */
+export async function maybeNotifyDevelopers(admin: SupabaseClient, report: HealthReport): Promise<{ sent: number; reason: string; notifiedKey?: string }> {
+  const alerts = report.alerts.filter((a) => NOTIFY_KEYS.has(a.key));
+  if (alerts.length === 0) return { sent: 0, reason: '沒有需要通知的問題' };
+  const nowKey = alerts.map((a) => `${a.level}:${a.key}`).sort().join('|');
+
+  const { data: prev } = await admin.from('system_health_log').select('metrics').not('metrics->>notifiedAt', 'is', null).order('checked_at', { ascending: false }).limit(1);
+  const last = (prev ?? [])[0]?.metrics as { notifiedAt?: string; notifiedKey?: string } | undefined;
+  if (last?.notifiedKey === nowKey && last.notifiedAt && Date.now() - new Date(last.notifiedAt).getTime() < 7 * 86400000) {
+    return { sent: 0, reason: '同樣的問題 7 天內已經通知過' };
+  }
+
+  const { data: devs } = await admin.from('app_users').select('id').eq('role', 'system_admin_s');
+  const ids = (devs ?? []).map((d: any) => d.id);
+  if (ids.length === 0) return { sent: 0, reason: '找不到開發人員帳號' };
+  const { data: teachers } = await admin.from('teachers').select('id').in('app_user_id', ids);
+  const critical = alerts.some((a) => a.level === 'critical');
+  const message =
+    `${critical ? '【嚴重】' : '【提醒】'}系統健康檢查：\n` +
+    alerts.map((a) => `・${a.message}`).join('\n') +
+    `\n請到「開發人員區 → 系統健康檢查」查看，必要時按「立即清理」清掉舊備份。`;
+  const rows = (teachers ?? []).map((t: any) => ({ teacher_id: t.id, category: NOTIFY_CATEGORY, message }));
+  if (rows.length === 0) return { sent: 0, reason: '開發人員沒有對應的教職員資料' };
+  const { error } = await admin.from('staff_notifications').insert(rows);
+  if (error) return { sent: 0, reason: '站內通知寫入失敗：' + error.message };
+  return { sent: rows.length, reason: '已通知', notifiedKey: nowKey };
+}
+
 /**
  * 有問題時寄信給系統管理員 S（只有「問題種類變了」或「同樣問題已經超過 7 天沒提醒」才寄，避免每天重複轟炸）。
  * 寄信沒設定（沒有 SMTP_HOST／RESEND_API_KEY）時不寄，結果仍會留在紀錄與管理頁。
