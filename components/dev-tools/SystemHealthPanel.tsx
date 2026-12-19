@@ -178,7 +178,7 @@ export default function SystemHealthPanel() {
                 {report.metrics.prune && (
                   <tr>
                     <td style={{ padding: '3px 12px 3px 0' }}>可清理的舊備份</td>
-                    <td>{report.metrics.prune.removeCount} 份（約 {report.metrics.prune.freeMB} MB）——依保留規則：最近 10 天每天一份，之後每週一份（6 週），再之後每月一份（4 個月）</td>
+                    <td>{report.metrics.prune.removeCount} 份（約 {report.metrics.prune.freeMB} MB）——依保留規則（雲端只有 1 GB）：最新 3 份與最近 2 天一律保留，另留上週最新一份；手動備份保留 7 天。完整每日備份在學校電腦 F 槽</td>
                   </tr>
                 )}
               </tbody>

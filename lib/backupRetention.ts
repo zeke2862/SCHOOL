@@ -11,7 +11,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 // 預設只「預覽」會刪哪些（見 lib/health.ts）；要真的刪，需設環境變數 BACKUP_PRUNE=1（每日排程自動清理），
 // 或由系統管理員 S 在「開發人員區 → 系統健康檢查」按「立即清理」。
 
-export const RETENTION = { DAILY_DAYS: 10, WEEKLY_WEEKS: 6, MONTHLY_MONTHS: 4, MIN_KEEP: 3, MANUAL_DAYS: 60 };
+// 2026-12 重新打開雲端備份時實測：一份完整備份約 100 MB，1 GB 只放得下 9 份左右，
+// 所以雲端只留「最近幾天＋上週一份」當第二道保險（約 4 份、400 多 MB），完整的每日備份在學校電腦 F 槽。
+// 空間用到 70% 以上，每日健康檢查會發站內通知給開發人員（lib/health.ts maybeNotifyDevelopers）。
+export const RETENTION = { DAILY_DAYS: 2, WEEKLY_WEEKS: 1, MONTHLY_MONTHS: 1, MIN_KEEP: 3, MANUAL_DAYS: 7 };
 
 export type BackupRow = { id: string; kind: string; created_at: string; storage_path: string | null };
 

@@ -304,6 +304,8 @@ t('雙重驗證 middleware：憑證亂填、Auth 回 401 或連不上 → 放行
 
 // ---- 備份保留規則、備份驗證、健康評估 ----
 const DAY = 86400000;
+// 保留演算法本身用較寬的規則測（舊的雲端預設值）；實際預設值另外測
+const WIDE = { DAILY_DAYS: 10, WEEKLY_WEEKS: 6, MONTHLY_MONTHS: 4, MIN_KEEP: 3, MANUAL_DAYS: 60 };
 function dailyBackups(n, endIso = '2026-11-19T18:13:00Z') {
   const end = new Date(endIso).getTime();
   return Array.from({ length: n }, (_, i) => ({ id: `b${i}`, kind: '自動', created_at: new Date(end - i * DAY).toISOString(), storage_path: `jobs/job${i}/manifest.json` }));
@@ -311,7 +313,7 @@ function dailyBackups(n, endIso = '2026-11-19T18:13:00Z') {
 t('備份保留：最近 10 天每份都留、較舊的每週只留最新一份，最新 3 份一律保留', () => {
   const now = new Date('2026-11-20T16:16:00Z').getTime();
   const rows = dailyBackups(25); // 11/19 往前 25 天（到 10/26）
-  const plan = planRetention(rows, now);
+  const plan = planRetention(rows, now, WIDE);
   assert.equal(plan.keep.length + plan.remove.length, 25);
   for (let i = 0; i < 10; i++) assert.ok(plan.keep.includes(`b${i}`), `最近第 ${i} 份要保留`);
   assert.ok(plan.remove.length >= 8 && plan.remove.length <= 14, `應刪 8～14 份，實際 ${plan.remove.length}`);
@@ -322,15 +324,15 @@ t('備份保留：最近 10 天每份都留、較舊的每週只留最新一份�
 });
 t('備份保留：只有 1～10 份、或沒有備份時一份都不刪；手動備份 60 天內保留', () => {
   const now = new Date('2026-11-20T16:16:00Z').getTime();
-  assert.equal(planRetention(dailyBackups(3), now).remove.length, 0);
-  assert.equal(planRetention(dailyBackups(10), now).remove.length, 0);
-  assert.equal(planRetention([], now).remove.length, 0);
+  assert.equal(planRetention(dailyBackups(3), now, WIDE).remove.length, 0);
+  assert.equal(planRetention(dailyBackups(10), now, WIDE).remove.length, 0);
+  assert.equal(planRetention([], now, WIDE).remove.length, 0);
   const rows = [
     ...dailyBackups(3),
     { id: 'm1', kind: '手動', created_at: new Date(now - 40 * DAY).toISOString(), storage_path: 'jobs/m1/manifest.json' },
     { id: 'm2', kind: '手動', created_at: new Date(now - 41 * DAY).toISOString(), storage_path: 'jobs/m2/manifest.json' },
   ];
-  const plan = planRetention(rows, now);
+  const plan = planRetention(rows, now, WIDE);
   assert.ok(plan.keep.includes('m1') && plan.keep.includes('m2'));
 });
 t('備份保留：很久以前的每月留一份，更久的刪除', () => {
@@ -341,10 +343,16 @@ t('備份保留：很久以前的每月留一份，更久的刪除', () => {
     { id: 'sep', kind: '自動', created_at: '2026-09-15T18:00:00Z', storage_path: 'jobs/sep/manifest.json' },
     { id: 'sep2', kind: '自動', created_at: '2026-09-10T18:00:00Z', storage_path: 'jobs/sep2/manifest.json' },
   ];
-  const plan = planRetention(rows, now);
+  const plan = planRetention(rows, now, WIDE);
   assert.ok(plan.keep.includes('sep'), '9 月最新一份保留');
   assert.ok(plan.remove.includes('sep2'), '9 月較舊的刪除');
   assert.ok(plan.remove.includes('jul'), '超過 4 個月的刪除');
+});
+t('備份保留：雲端預設規則（1 GB 空間）每天備份最多留 5 份，最新 3 份一律保留', () => {
+  const now = new Date('2026-11-20T16:16:00Z').getTime();
+  const plan = planRetention(dailyBackups(40), now);
+  assert.ok(plan.keep.length >= 3 && plan.keep.length <= 5, `保留 ${plan.keep.length} 份`);
+  for (const id of ['b0', 'b1', 'b2']) assert.ok(plan.keep.includes(id));
 });
 t('備份保留：只認得標準路徑的備份才允許自動刪除', () => {
   assert.equal(jobIdOf('jobs/2026-11-19-1795111854930-hodwh0/manifest.json'), '2026-11-19-1795111854930-hodwh0');
