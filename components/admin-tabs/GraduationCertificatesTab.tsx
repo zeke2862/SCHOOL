@@ -80,6 +80,19 @@ export default function GraduationCertificatesTab() {
     setBusy(false);
   }
 
+  // 預覽樣本：不登記字號，用目前畫面上的日期與校長模擬印出（有勾選就印勾選的，沒勾就印全部可登記者，最多 100 張）。
+  async function preview() {
+    const pool = sel.size ? cands.filter((c) => sel.has(c.studentNo) && c.score != null) : issuable;
+    if (!pool.length) return setMsg('沒有可預覽的學生（需有升級成績）');
+    if (!issueDate) return setMsg('請先填證書日期');
+    setBusy(true); setMsg('');
+    try {
+      await openGraduationPdf('/api/admin/graduation/preview', { level, issueDate, principal, items: pool.slice(0, 100).map((c) => ({ student_no: c.studentNo, score: c.score })) });
+      setMsg(`已開啟 ${Math.min(pool.length, 100)} 張樣本預覽（未登記字號，字號僅供參考）${pool.length > 100 ? '；超過 100 位只預覽前 100 位' : ''}`);
+    } catch (e: any) { setMsg('預覽失敗：' + e.message); }
+    setBusy(false);
+  }
+
   async function reprint(c: Cand) {
     try { await openGraduationPdf('/api/admin/graduation/pdf', { ids: [c.cert!.id] }); } catch (e: any) { setMsg(e.message); }
   }
@@ -125,6 +138,7 @@ export default function GraduationCertificatesTab() {
           <div style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
             <button onClick={() => setSel(new Set(issuable.map((c) => c.studentNo)))} style={{ padding: '4px 10px' }}>全選可登記者（{issuable.length}）</button>
             <button onClick={() => setSel(new Set())} style={{ padding: '4px 10px' }}>取消</button>
+            <button onClick={preview} disabled={busy} title="不登記字號、不留列印紀錄，印出有「樣本」浮水印的證書看版面" style={{ padding: '6px 12px' }}>預覽樣本（{sel.size || issuable.length}，不登記）</button>
             <button onClick={issueAndPrint} disabled={busy || !sel.size} style={{ padding: '6px 14px', background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: 6 }}>登記字號並列印（{sel.size}）</button>
           </div>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>

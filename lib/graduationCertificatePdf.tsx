@@ -80,7 +80,16 @@ function Frame() {
   );
 }
 
-export function CertificatesDocument({ rows, schoolLine1 = '泰國清萊雲南會館', schoolLine2 = '附屬美賽華雲學校' }: { rows: CertificateRow[]; schoolLine1?: string; schoolLine2?: string }) {
+// 預覽用浮水印：斜放的大字，提醒這張只是樣本、不能當正式證書。
+function Watermark({ text }: { text: string }) {
+  return (
+    <View fixed style={{ position: 'absolute', left: 0, top: 0, width: 595, height: 842, justifyContent: 'center', alignItems: 'center' }}>
+      <Text style={{ fontSize: 110, fontWeight: 700, color: '#d32f2f', opacity: 0.18, transform: 'rotate(-35deg)', letterSpacing: 20 }}>{text}</Text>
+    </View>
+  );
+}
+
+export function CertificatesDocument({ rows, schoolLine1 = '泰國清萊雲南會館', schoolLine2 = '附屬美賽華雲學校', watermark }: { rows: CertificateRow[]; schoolLine1?: string; schoolLine2?: string; watermark?: string }) {
   const logo = readImg(path.join(IMG, 'school-logo.png'));
   return (
     <Document>
@@ -112,6 +121,7 @@ export function CertificatesDocument({ rows, schoolLine1 = '泰國清萊雲南�
               <Text style={{ fontSize: 20, fontWeight: 700, letterSpacing: 4 }}>{r.principal_name}</Text>
             </View>
             <Text style={s.date}>{cnDate(r.issue_date)}</Text>
+            {watermark ? <Watermark text={watermark} /> : null}
           </Page>
         );
       })}
