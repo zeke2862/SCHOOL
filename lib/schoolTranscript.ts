@@ -22,13 +22,14 @@ const NOT_SUBJECT = new Set(['全勤', '出缺席']);
 
 export type TxTerm = {
   scores: Record<string, number | null>;
+  weights: Record<string, number | null>; // 各科這學期的比重（小數，0.35＝35%）
   credits: Record<string, number | null>;
   average: number | null;
   conduct: number | null;
   classSize: number | null;
   classRank: number | null;
-  discipline: Record<string, number>;
-  attendance: Record<string, number>;
+  discipline: Record<string, number> | null; // null：這學期系統還沒有獎懲紀錄（電子紀錄開始之前）
+  attendance: Record<string, number> | null; // null：這學期系統還沒有點名紀錄（點名自 2026-05 起）
 };
 export type TxYear = {
   grade: string;
@@ -49,7 +50,8 @@ export type SchoolTranscript = {
   subjects: { name: string; weight: number | null }[];
   years: TxYear[];
   attendanceTotal: Record<string, number>;
-  perfectAttendance: boolean;
+  perfectAttendance: boolean | null; // null：在校期間完全沒有點名紀錄，無法判斷
+  attendancePartial: boolean; // 有些學期沒有點名紀錄，總計只含有紀錄的學期
 };
 
 const round2 = (n: number) => Math.round(Number((n * 100).toPrecision(15))) / 100;
@@ -100,6 +102,15 @@ export async function buildSchoolTranscript(studentNo: string, level: TxLevel, c
   const ranges = [...byGrade.values()].flatMap((g) => Object.keys(g.ids).map((t) => rangeOf.get(`${g.year}|${t}`)).filter(Boolean)) as [string, string][];
   const lo = ranges.length ? ranges.map((r) => r[0]).sort()[0] : null;
   const hi = ranges.length ? ranges.map((r) => r[1]).sort().at(-1)! : null;
+  // 系統最早的點名／獎懲紀錄日期：在那之前結束的學期是「無紀錄」，不是 0
+  const [{ data: attFirst }, { data: evFirst }] = await Promise.all([
+    supabaseAdmin.from('attendance').select('record_date').order('record_date', { ascending: true }).limit(1),
+    supabaseAdmin.from('conduct_events').select('event_date').order('event_date', { ascending: true }).limit(1),
+  ]);
+  const attStart: string | null = (attFirst as any)?.[0]?.record_date ?? null;
+  const evStart: string | null = (evFirst as any)?.[0]?.event_date ?? null;
+  const covered = (start: string | null, r?: [string, string]) => !!start && !!r && r[1] >= start;
+  let attendancePartial = false;
   const [{ data: attRows }, { data: evRows }] = lo && hi
     ? await Promise.all([
         supabaseAdmin.from('attendance').select('status, record_date').eq('student_no', studentNo).gte('record_date', lo).lte('record_date', hi).limit(20000),
@@ -136,25 +147,33 @@ export async function buildSchoolTranscript(studentNo: string, level: TxLevel, c
       const b: any = ready ? (res as any).data.terms[t] : null;
       const scores: Record<string, number | null> = {};
       const credits: Record<string, number | null> = {};
+      const weights: Record<string, number | null> = {};
       for (const sub of (b?.subjects ?? []) as any[]) {
         if (NOT_SUBJECT.has(sub.subject)) continue;
         scores[sub.subject] = b.ready ? num(sub.total) : null;
+        weights[sub.subject] = sub.weight != null ? Number(sub.weight) : null;
         const c = currMap.get(currKey(g.year, t, grade, sub.subject));
         credits[sub.subject] = c?.periods != null ? Number(c.periods) : null;
         const w = subjectWeight.get(sub.subject);
         if (!w || w.year <= g.year) subjectWeight.set(sub.subject, { weight: sub.weight != null ? Number(sub.weight) : null, year: g.year });
       }
       const r = rangeOf.get(`${g.year}|${t}`);
-      const attendance: Record<string, number> = Object.fromEntries(ATT.map((k) => [k, 0]));
-      for (const a of (attRows ?? []) as any[]) {
-        if (!inRange(a.record_date, r)) continue;
+      let attendance: Record<string, number> | null = null;
+      if (covered(attStart, r)) {
         hasAttendanceRecord = true;
-        if (a.status in attendance) { attendance[a.status] += 1; attendanceTotal[a.status] += 1; }
+        attendance = Object.fromEntries(ATT.map((k) => [k, 0]));
+        for (const a of (attRows ?? []) as any[]) {
+          if (!inRange(a.record_date, r)) continue;
+          if (a.status in attendance) { attendance[a.status] += 1; attendanceTotal[a.status] += 1; }
+        }
+      } else attendancePartial = true;
+      let discipline: Record<string, number> | null = null;
+      if (covered(evStart, r)) {
+        discipline = Object.fromEntries(DIS.map((k) => [k, 0]));
+        for (const e of (evRows ?? []) as any[]) if (inRange(e.event_date, r) && e.event_type in discipline) discipline[e.event_type] += Number(e.count ?? 1);
       }
-      const discipline: Record<string, number> = Object.fromEntries(DIS.map((k) => [k, 0]));
-      for (const e of (evRows ?? []) as any[]) if (inRange(e.event_date, r) && e.event_type in discipline) discipline[e.event_type] += Number(e.count ?? 1);
       terms[t] = {
-        scores, credits, discipline, attendance,
+        scores, weights, credits, discipline, attendance,
         average: num(b?.academicAverage?.total),
         conduct: num(b?.conduct?.overall),
         classSize: b?.classSize ?? null,
@@ -173,6 +192,8 @@ export async function buildSchoolTranscript(studentNo: string, level: TxLevel, c
 
   return {
     level, levelLabel: cfg.label, studentNo, name: stu.name, gender: stu.gender ?? null, subjects, years: out,
-    attendanceTotal, perfectAttendance: hasAttendanceRecord && ATT.every((k) => attendanceTotal[k] === 0),
+    attendanceTotal,
+    perfectAttendance: hasAttendanceRecord ? !attendancePartial && ATT.every((k) => attendanceTotal[k] === 0) : null,
+    attendancePartial: hasAttendanceRecord && attendancePartial,
   };
 }
