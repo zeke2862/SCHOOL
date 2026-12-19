@@ -460,7 +460,11 @@ function WeeklyAttendancePageInner() {
         return;
       }
 
-      const { data: teacherRow } = await supabase.from('teachers').select('id').eq('app_user_id', appUser.id).single();
+      // 【效能】教師資料與目前學期互不相依，同時查（原本一個查完才查下一個）
+      const [{ data: teacherRow }, currentTerm] = await Promise.all([
+        supabase.from('teachers').select('id').eq('app_user_id', appUser.id).single(),
+        resolveCurrentTerm(),
+      ]);
       if (!teacherRow) {
         setLoading(false);
         return;
@@ -471,7 +475,6 @@ function WeeklyAttendancePageInner() {
       // `.maybeSingle()` 一次查到兩筆（去年+今年）就會直接出錯，`cls` 變成 null，
       // 整頁就變成「完全看不到自己的導師班」。改成先取得目前生效學年度，限定在
       // 這個學年度之內查詢。
-      const currentTerm = await resolveCurrentTerm();
       const currentYear = currentTerm?.academic_year;
       let cls: { id: string; class_name: string; grade_level: string } | null = null;
       let clsQuery = supabase.from('classes').select('id, class_name, grade_level').eq('homeroom_teacher_id', teacherRow.id);
@@ -535,20 +538,68 @@ function WeeklyAttendancePageInner() {
       let rosterQuery = supabase.from('enrollments').select('seat_no, student_no').eq('class_id', classId);
       // 目前學期：只抓目前仍在班的學生，避免轉班/升級後的舊紀錄殘留在名單裡
       rosterQuery = histTerm ? rosterQuery.eq('term', histTerm) : rosterQuery.eq('is_current', true);
-      const { data: enrollRows, error: enrollErr } = await rosterQuery.order('seat_no');
+
+      // 【效能】原本「名單 → 隱藏名單 → 姓名 → 節次 → 出缺勤 → 鎖定 → 課表」一個查完才查下一個（約 8 趟來回）。
+      // 改成三批同時發出：第一批名單＋節次設定＋鎖定狀態＋課表；第二批隱藏名單＋姓名＋出缺勤（都只需要名單）。
+      const dept = isAdmin ? departmentForGrade(classOptions.find((c) => c.id === classId)?.grade_level ?? '') : department;
+      const startStr = toDateStr(weekDates[0]);
+      const endStr = toDateStr(weekDates[5]);
+      const lockAndSchedule = (async () => {
+        if (!curTermForRoster) return { isLocked: false, scheduleRows: null as any[] | null };
+        const [{ data: isLocked }, sched] = await Promise.all([
+          supabase.rpc('submission_window_locked', {
+            p_class_id: classId,
+            p_academic_year: curTermForRoster.academic_year,
+            p_term: curTermForRoster.term,
+            p_data_type: '出缺勤',
+          }),
+          teacherId
+            ? supabase
+                .from('class_schedule')
+                .select('weekday, period_no, teacher_id')
+                .eq('class_id', classId)
+                .eq('academic_year', curTermForRoster.academic_year)
+                .eq('term', curTermForRoster.term)
+            : Promise.resolve({ data: null as any[] | null }),
+        ]);
+        return { isLocked: !!isLocked, scheduleRows: (sched.data ?? null) as any[] | null };
+      })();
+      const [{ data: enrollRows, error: enrollErr }, counts, lockInfo] = await Promise.all([
+        rosterQuery.order('seat_no'),
+        Promise.all(weekDates.map((d) => getEffectivePeriodCount((d.getDay() || 7), dept, classId))),
+        lockAndSchedule,
+      ]);
       if (enrollErr) setLoadError('讀取學生名單失敗：' + enrollErr.message);
 
       // 【本輪新增】反映事項「休學/轉學/退學的學生，只能在管理者視角下看到，
       // 其他視角皆無法顯示」——理由見 lib/hiddenStudents.ts 的說明（管理員切換
       // 成「教師視角」預覽時，RLS 不會過濾隱藏名單，這裡在前端補一層過濾）。
-      const hiddenNos0 = isAdmin ? new Set<string>() : await getHiddenStudentNos((enrollRows ?? []).map((r: any) => r.student_no));
+      const allNos = (enrollRows ?? []).map((r: any) => r.student_no as string);
+      const [hiddenNos0, { data: studentRows0, error: studentErr0 }, attResult] = await Promise.all([
+        isAdmin ? Promise.resolve(new Set<string>()) : getHiddenStudentNos(allNos),
+        supabase
+          .from('students')
+          .select('student_no, name')
+          .in('student_no', allNos.length > 0 ? allNos : ['__none__']),
+        // 【本輪修正，根因已確認】出缺勤要分頁撈到底：一個班 40 位學生 × 6 天 × 每天
+        // 6~8 節，一週就有 1500~2000 筆，超過 PostgREST 單次回傳上限（1000 筆）會被靜默截斷，
+        // 被截掉的格子會變成預設的「出席」。用 fetchAllPaged() 並加固定排序，避免分頁之間漏列/重複。
+        allNos.length > 0
+          ? fetchAllPaged<any>((from, to) =>
+              supabase
+                .from('attendance')
+                .select('student_no, record_date, period_no, status')
+                .in('student_no', allNos)
+                .gte('record_date', startStr)
+                .lte('record_date', endStr)
+                .order('student_no')
+                .order('record_date')
+                .order('period_no')
+                .range(from, to)
+            )
+          : Promise.resolve({ data: [] as any[], error: null as any }),
+      ]);
       const visibleEnrollRows = (enrollRows ?? []).filter((r: any) => !hiddenNos0.has(r.student_no));
-
-      const studentNos0 = visibleEnrollRows.map((r: any) => r.student_no);
-      const { data: studentRows0, error: studentErr0 } = await supabase
-        .from('students')
-        .select('student_no, name')
-        .in('student_no', studentNos0.length > 0 ? studentNos0 : ['__none__']);
       if (studentErr0) setLoadError('讀取學生姓名失敗：' + studentErr0.message);
       const nameByStudentNo0 = new Map((studentRows0 ?? []).map((s: any) => [s.student_no, s.name]));
 
@@ -567,73 +618,27 @@ function WeeklyAttendancePageInner() {
       // getEffectivePeriodCount()（班級>部別>全校 period_config 設定）決定要
       // 顯示幾節，不要用資料庫裡實際存在的節次去撐開欄位——這樣才是真正「依照
       // 本校所設定的各部別節次做顯示」。
-      const dept = isAdmin ? departmentForGrade(classOptions.find((c) => c.id === classId)?.grade_level ?? '') : department;
-      const counts = await Promise.all(weekDates.map((d) => getEffectivePeriodCount((d.getDay() || 7), dept, classId)));
+      // 節次數依 getEffectivePeriodCount()（班級>部別>全校 period_config 設定）決定，
+      // 不用資料庫裡實際存在的節次去撐開欄位（夜校各部別節次不同，見歷次修正紀錄）。
       setPeriodCounts(counts);
 
-      const startStr = toDateStr(weekDates[0]);
-      const endStr = toDateStr(weekDates[5]);
-      const studentNos = rows.map((r) => r.student_no);
-      if (studentNos.length > 0) {
-        // 【本輪修正，根因已確認】原本這裡沒有分頁：一個班 40 位學生 × 6 天 × 每天
-        // 6~8 節，一週就有 1500~2000 筆紀錄，超過 PostgREST 單次回傳上限（1000 筆），
-        // 超出的部分被「靜默截斷」——被截掉的格子在畫面上就變成預設的「出席」。
-        // 這就是「儲存後重新整理又回到原樣」「一週跟當天（手機版只查單一節次）數據
-        // 對不起來」的真正原因：資料其實有存進資料庫，只是這個查詢沒把它讀回來。
-        // 改用 fetchAllPaged() 撈到底，並加上固定排序，避免分頁之間漏列/重複。
-        const { data: attRows, error: attErr } = await fetchAllPaged<any>((from, to) =>
-          supabase
-            .from('attendance')
-            .select('student_no, record_date, period_no, status')
-            .in('student_no', studentNos)
-            .gte('record_date', startStr)
-            .lte('record_date', endStr)
-            .order('student_no')
-            .order('record_date')
-            .order('period_no')
-            .range(from, to)
-        );
-        if (attErr) setLoadError('讀取出缺勤紀錄失敗：' + attErr.message);
-        const map: Record<string, string> = {};
-        (attRows ?? []).forEach((r: any) => {
-          map[`${r.student_no}|${r.record_date}|${r.period_no}`] = r.status;
-        });
-        setAttMap(map);
-      } else {
-        setAttMap({});
-      }
+      if (attResult.error) setLoadError('讀取出缺勤紀錄失敗：' + attResult.error.message);
+      const visibleNos = new Set(rows.map((r) => r.student_no));
+      const map: Record<string, string> = {};
+      (attResult.data ?? []).forEach((r: any) => {
+        if (visibleNos.has(r.student_no)) map[`${r.student_no}|${r.record_date}|${r.period_no}`] = r.status;
+      });
+      setAttMap(map);
 
-      // 是否已鎖定：改成呼叫 submission_window_locked()，跟排名頁面/成績登錄頁一致
-      // （班級 > 部別 > 全校 三層 fallback，且「手動鎖定」或「開放結束時間已過」任一成立即算鎖定）。
-      // 原本這裡只查「這個班自己有沒有設班級層級的 is_locked」，沒有 fallback、也不看時間。
-      const currentTermInfo = await resolveCurrentTerm();
-      if (currentTermInfo) {
-        const { data: isLocked } = await supabase.rpc('submission_window_locked', {
-          p_class_id: classId,
-          p_academic_year: currentTermInfo.academic_year,
-          p_term: currentTermInfo.term,
-          p_data_type: '出缺勤',
+      // 是否已鎖定：submission_window_locked()（班級 > 部別 > 全校三層 fallback，手動鎖定或開放時間已過都算）。
+      // 導師「非任教科目」限制用的課表只有 teacherId 有值時才查。
+      setLocked(lockInfo.isLocked);
+      if (curTermForRoster && teacherId) {
+        const own: Record<string, boolean> = {};
+        (lockInfo.scheduleRows ?? []).forEach((r: any) => {
+          own[`${r.weekday}-${r.period_no}`] = r.teacher_id === teacherId;
         });
-        setLocked(!!isLocked);
-
-        // 導師「非任教科目」限制用：抓這個班這學期的課表（class_schedule），
-        // 比對每個 weekday+節次的 teacher_id 是不是自己，只有導師（非管理員）需要，
-        // 但這裡不特別排除管理員，反正管理員身分本來就不會去讀這個 state。
-        if (teacherId) {
-          const { data: scheduleRows } = await supabase
-            .from('class_schedule')
-            .select('weekday, period_no, teacher_id')
-            .eq('class_id', classId)
-            .eq('academic_year', currentTermInfo.academic_year)
-            .eq('term', currentTermInfo.term);
-          const own: Record<string, boolean> = {};
-          (scheduleRows ?? []).forEach((r: any) => {
-            own[`${r.weekday}-${r.period_no}`] = r.teacher_id === teacherId;
-          });
-          setOwnTaughtPeriods(own);
-        }
-      } else {
-        setLocked(false);
+        setOwnTaughtPeriods(own);
       }
 
       setLoading(false);

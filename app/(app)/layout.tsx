@@ -7,7 +7,7 @@ import TopNav from '@/components/TopNav';
 import SideNav from '@/components/SideNav';
 import ClickSoundListener from '@/components/ClickSoundListener';
 import GameLayer from '@/components/game/GameLayer';
-import { supabase } from '@/lib/supabaseClient';
+import { supabase, getMyIdentity } from '@/lib/supabaseClient';
 import { MFA_ROLES } from '@/lib/mfa';
 import { mfaFromSession } from '@/lib/mfaGate';
 import GuestNav from '@/components/competition/GuestNav';
@@ -47,6 +47,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       // 不管想打開哪個頁面都一樣先擋在這裡（不是只在登入當下判斷一次），避免直接輸入
       // 網址跳過這一步。家長/學生（portal_accounts）帳號在 app_users 裡本來就查不到
       // 任何資料，這裡的檢查對他們自然不會有作用，不影響家長/學生登入。
+      // 【效能】頂端列、側邊選單、頁面本身都需要「有效身分」（my_effective_identity），
+      // 這裡先同時發出去（結果會快取共用），不必等這一層檢查完才開始查，進站少等一趟來回。
+      void getMyIdentity();
       const { data: profile } = await supabase.from('app_users').select('must_change_password, role, name, account_expires_at').eq('id', data.session.user.id).maybeSingle();
       if (!active) return;
       if (profile?.must_change_password) {

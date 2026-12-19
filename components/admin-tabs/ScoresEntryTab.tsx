@@ -162,11 +162,11 @@ export default function ScoreEntryPage() {
         return;
       }
 
-      const { data: homeroomClass } = await supabase
-        .from('classes')
-        .select('id')
-        .eq('homeroom_teacher_id', teacherRow.id)
-        .maybeSingle();
+      // 【效能】自己導的班級與任課課表互不相依，同時查
+      const [{ data: homeroomClass }, { data: scheduleRows, error: schedErr }] = await Promise.all([
+        supabase.from('classes').select('id').eq('homeroom_teacher_id', teacherRow.id).maybeSingle(),
+        supabase.from('class_schedule').select('class_id, subject').eq('teacher_id', teacherRow.id),
+      ]);
       let resolvedHomeroomClassId: string | null = homeroomClass?.id ?? null;
 
       // 保險機制：用 teacher_id 找不到自己導的班級時，改用姓名比對一次
@@ -186,10 +186,6 @@ export default function ScoreEntryPage() {
       }
       if (resolvedHomeroomClassId) setHomeroomClassId(resolvedHomeroomClassId);
 
-      const { data: scheduleRows, error: schedErr } = await supabase
-        .from('class_schedule')
-        .select('class_id, subject')
-        .eq('teacher_id', teacherRow.id);
       if (schedErr) {
         setLoadError('讀取任課班級失敗：' + schedErr.message);
         return;
@@ -341,18 +337,21 @@ export default function ScoreEntryPage() {
       }
       const { data: enrollRows } = await supabase.from('enrollments').select('id, seat_no, student_no').eq('class_id', classId).in('term', await rosterTerms(viewTerm || null)).order('seat_no');
       const studentNos = (enrollRows ?? []).map((r: any) => r.student_no);
-      const { data: studentRows } = await supabase
-        .from('students')
-        .select('student_no, name')
-        .in('student_no', studentNos.length > 0 ? studentNos : ['__none__']);
+      // 【效能】姓名與評語同時查
+      const [{ data: studentRows }, { data: remarkRows }] = await Promise.all([
+        supabase
+          .from('students')
+          .select('student_no, name')
+          .in('student_no', studentNos.length > 0 ? studentNos : ['__none__']),
+        supabase
+          .from('student_remarks')
+          .select('enrollment_id, comment')
+          .in('enrollment_id', (enrollRows ?? []).map((e: any) => e.id)),
+      ]);
       const nameByStudentNo = new Map((studentRows ?? []).map((s: any) => [s.student_no, s.name]));
       const remarkNames: Record<string, string> = {};
       (enrollRows ?? []).forEach((e: any) => (remarkNames[e.id] = nameByStudentNo.get(e.student_no) ?? ''));
       setRemarkStudentNames(remarkNames);
-      const { data: remarkRows } = await supabase
-        .from('student_remarks')
-        .select('enrollment_id, comment')
-        .in('enrollment_id', (enrollRows ?? []).map((e: any) => e.id));
       const map: Record<string, string> = {};
       (enrollRows ?? []).forEach((e: any) => (map[e.id] = ''));
       (remarkRows ?? []).forEach((r: any) => (map[r.enrollment_id] = r.comment ?? ''));
@@ -393,13 +392,16 @@ export default function ScoreEntryPage() {
         .in('term', await rosterTerms(viewTerm || null))
         .order('seat_no');
       // 【本輪新增】理由同上方主要名冊查詢，見 lib/hiddenStudents.ts 的說明。
-      const hiddenNos = isAdmin ? new Set<string>() : await getHiddenStudentNos((enrollRowsRaw ?? []).map((r: any) => r.student_no));
+      // 【效能】隱藏名單與姓名同時查（姓名先查全班，再依隱藏名單過濾）
+      const rawNos = (enrollRowsRaw ?? []).map((r: any) => r.student_no as string);
+      const [hiddenNos, { data: studentRows }] = await Promise.all([
+        isAdmin ? Promise.resolve(new Set<string>()) : getHiddenStudentNos(rawNos),
+        supabase
+          .from('students')
+          .select('student_no, name')
+          .in('student_no', rawNos.length > 0 ? rawNos : ['__none__']),
+      ]);
       const enrollRows = (enrollRowsRaw ?? []).filter((r: any) => !hiddenNos.has(r.student_no));
-      const studentNos = (enrollRows ?? []).map((r: any) => r.student_no);
-      const { data: studentRows } = await supabase
-        .from('students')
-        .select('student_no, name')
-        .in('student_no', studentNos.length > 0 ? studentNos : ['__none__']);
       const nameByStudentNo = new Map((studentRows ?? []).map((s: any) => [s.student_no, s.name]));
       setClassStudents(
         (enrollRows ?? []).map((r: any) => ({
@@ -482,27 +484,42 @@ export default function ScoreEntryPage() {
       // 時，資料庫查詢仍然是用管理員的真實身分執行，RLS 不會把隱藏名單的學生
       // 擋掉，這裡在前端再補一層過濾（真教師帳號本來就已經被 RLS 擋掉，這裡
       // 是安全但多餘的二次確認，不影響）。
-      const hiddenNos = isAdmin ? new Set<string>() : await getHiddenStudentNos((enrollRowsRaw ?? []).map((r: any) => r.student_no));
+      // 【效能】隱藏名單、姓名、分數、鎖定狀態原本一個查完才查下一個，改成同時查
+      // （姓名與分數先查全班，再依隱藏名單過濾；鎖定狀態先用名冊第一筆的學期查）。
+      const classInfo2 = classOptions.find((c) => c.id === classId);
+      const rawNos = (enrollRowsRaw ?? []).map((r: any) => r.student_no as string);
+      const rawIds = (enrollRowsRaw ?? []).map((r: any) => r.id as string);
+      const checkLocked = async (term: string | undefined) => {
+        if (!classInfo2 || !term) return false;
+        const { data } = await supabase.rpc('submission_window_locked', {
+          p_class_id: classId,
+          p_academic_year: classInfo2.academic_year,
+          p_term: term,
+          p_data_type: examType,
+        });
+        return !!data;
+      };
+      const rawTerm = (enrollRowsRaw ?? [])[0]?.term as string | undefined;
+      const [hiddenNos, { data: studentRows, error: studentErr }, { data: scoreRows }, rawLocked] = await Promise.all([
+        isAdmin ? Promise.resolve(new Set<string>()) : getHiddenStudentNos(rawNos),
+        supabase
+          .from('students')
+          .select('student_no, name')
+          .in('student_no', rawNos.length > 0 ? rawNos : ['__none__']),
+        supabase
+          .from('scores')
+          .select('enrollment_id, score')
+          .in('enrollment_id', rawIds.length > 0 ? rawIds : ['00000000-0000-0000-0000-000000000000'])
+          .eq('exam_type', examType)
+          .eq('subject', effectiveSubject),
+        checkLocked(rawTerm),
+      ]);
       const enrollRows = (enrollRowsRaw ?? []).filter((r: any) => !hiddenNos.has(r.student_no));
-
-      const studentNos = (enrollRows ?? []).map((r: any) => r.student_no);
-      const { data: studentRows, error: studentErr } = await supabase
-        .from('students')
-        .select('student_no, name')
-        .in('student_no', studentNos.length > 0 ? studentNos : ['__none__']);
       if (studentErr) {
         setLoadError('讀取學生姓名失敗：' + studentErr.message);
         return;
       }
       const nameByStudentNo = new Map((studentRows ?? []).map((s: any) => [s.student_no, s.name]));
-
-      const enrollIds = (enrollRows ?? []).map((r: any) => r.id);
-      const { data: scoreRows } = await supabase
-        .from('scores')
-        .select('enrollment_id, score')
-        .in('enrollment_id', enrollIds.length > 0 ? enrollIds : ['00000000-0000-0000-0000-000000000000'])
-        .eq('exam_type', examType)
-        .eq('subject', effectiveSubject);
 
       const scoreMap = new Map((scoreRows ?? []).map((r: any) => [r.enrollment_id, r.score]));
       const saved: Record<string, string> = {};
@@ -523,21 +540,12 @@ export default function ScoreEntryPage() {
       // （班級 > 部別 > 全校 三層 fallback，且「手動鎖定」或「開放結束時間已過」任一成立即算鎖定）。
       // 原本這裡只查「這個班自己有沒有設班級層級的 is_locked」，沒有 fallback、也不看時間，
       // 導致全校/部別統一設定、以及時間到了自動鎖定，在這個輸入頁完全不會生效。
-      const classInfo2 = classOptions.find((c) => c.id === classId);
       const enrollTerm = (enrollRows ?? [])[0]?.term as string | undefined;
       setClassTerm(enrollTerm ?? null);
-      if (classInfo2 && enrollTerm) {
-        const { data: isLocked } = await supabase.rpc('submission_window_locked', {
-          p_class_id: classId,
-          p_academic_year: classInfo2.academic_year,
-          p_term: enrollTerm,
-          p_data_type: examType,
-        });
-        // 結算（鎖定）後只有系統管理員S／開發人員能直接改，其他人（含管理員A/B、教務處）都走修正申請
-        setLocked(!!isLocked && !perms.isSystemAdmin);
-      } else {
-        setLocked(false);
-      }
+      // 名冊第一筆被隱藏、學期又不同時（極少見）才補查一次
+      const isLocked = enrollTerm === rawTerm ? rawLocked : await checkLocked(enrollTerm);
+      // 結算（鎖定）後只有系統管理員S／開發人員能直接改，其他人（含管理員A/B、教務處）都走修正申請
+      setLocked(isLocked && !perms.isSystemAdmin);
     })();
   }, [classId, effectiveSubject, examType, isAdmin, perms.isSystemAdmin, viewTerm]);
 

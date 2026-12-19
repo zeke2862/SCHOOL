@@ -17,7 +17,7 @@ const MUSIC_VOLUME_KEY = 'app_music_volume';
  *    需要再按一次播放——真的要做到「重新整理也不中斷」需要另外的機制（例如背景分頁播放服務），
  *    工程量大很多，這裡先不做。
  */
-export default function BackgroundMusicPlayer() {
+export default function BackgroundMusicPlayer({ emptyLabel }: { emptyLabel?: string } = {}) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [musicUrl, setMusicUrl] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -53,7 +53,8 @@ export default function BackgroundMusicPlayer() {
     }
   }
 
-  if (!musicUrl) return null; // 系統管理員S還沒上傳背景音樂之前，完全不顯示這個控制項
+  // 系統管理員S還沒上傳背景音樂之前不顯示控制項（放在偏好設定選單裡時改顯示一行說明）
+  if (!musicUrl) return emptyLabel ? <span style={{ color: 'var(--sub)' }}>{emptyLabel}</span> : null;
 
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { supabase, getCurrentAppUser, getCurrentTeacherId, getMyIdentity, ROLE_LABEL, UserRole, type MyIdentity } from '@/lib/supabaseClient';
@@ -40,6 +40,27 @@ export default function TopNav() {
   // 號碼（跟家長/學生登入頁比對同一個欄位：guardians.phone／students.phone），
   // 信箱、手機任一個對得上學籍系統裡的資料就算數，見 sql/73。
   const [claimingParentView, setClaimingParentView] = useState(false);
+  // 偏好設定選單：點選單外面或換頁就收起
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const prefsRef = useRef<HTMLSpanElement | null>(null);
+  useEffect(() => {
+    setPrefsOpen(false);
+  }, [pathname]);
+  useEffect(() => {
+    if (!prefsOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (prefsRef.current && !prefsRef.current.contains(e.target as Node)) setPrefsOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPrefsOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [prefsOpen]);
 
   useEffect(() => {
     setMuted(isSoundMuted());
@@ -341,39 +362,6 @@ export default function TopNav() {
       </span>
       <span style={{ display: 'flex', gap: 10, alignItems: 'center', position: 'relative', flexWrap: 'wrap', minWidth: 0 }}>
         {!isPortal && me && (
-          <>
-            <ThemeSwitch />
-            <GameModeSwitch />
-            {/* 字級 大/中/小：中是預設，套用到整個畫面（含按鈕、留白），不只是文字。 */}
-            <span style={{ display: 'flex', gap: 2, alignItems: 'center', fontSize: 11 }} title="字級">
-              {(['small', 'medium', 'large'] as FontScale[]).map((s) => (
-                <button
-                  key={s}
-                  onClick={() => setScale(s)}
-                  style={{
-                    padding: '2px 6px',
-                    border: '1px solid ' + (scale === s ? 'var(--primary)' : 'var(--line-strong)'),
-                    background: scale === s ? 'var(--primary)' : 'var(--surface)',
-                    color: scale === s ? '#fff' : 'var(--sub)',
-                    borderRadius: 4,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {s === 'small' ? '小' : s === 'medium' ? '中' : '大'}
-                </button>
-              ))}
-            </span>
-            <button
-              onClick={toggleMuted}
-              title={muted ? '點選音效：已關閉' : '點選音效：已開啟'}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 14, padding: 0 }}
-            >
-              {muted ? '🔕' : '🔔'}
-            </button>
-            <BackgroundMusicPlayer />
-          </>
-        )}
-        {!isPortal && me && (
           <Link href="/notifications" style={{ color: 'var(--ink)' }}>
             通知
             {unreadCount > 0 && (
@@ -486,6 +474,77 @@ export default function TopNav() {
           <Link href={homeHref} style={{ color: 'var(--ink)' }}>
             回首頁
           </Link>
+        )}
+        {/* 偏好設定：配色、介面風格、字級、點選音效、背景音樂收在同一個選單，頂端列保持精簡。
+            面板收起時只隱藏不卸載，背景音樂才不會因為關掉選單而停止。 */}
+        {!isPortal && me && (
+          <span ref={prefsRef} style={{ position: 'relative' }}>
+            <button
+              onClick={() => setPrefsOpen((v) => !v)}
+              aria-expanded={prefsOpen}
+              aria-haspopup="true"
+              style={{ background: 'none', border: 'none', color: 'var(--ink)', cursor: 'pointer', padding: 0, font: 'inherit' }}
+            >
+              ⚙ 偏好設定 ▾
+            </button>
+            <div
+              className="switch-menu"
+              style={{
+                position: 'absolute',
+                top: '100%',
+                right: 0,
+                marginTop: 6,
+                background: 'var(--surface)',
+                border: '1px solid var(--line)',
+                borderRadius: 8,
+                boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
+                padding: '10px 12px',
+                zIndex: 10,
+                display: prefsOpen ? 'grid' : 'none',
+                gridTemplateColumns: 'auto auto',
+                gap: '10px 12px',
+                alignItems: 'center',
+                whiteSpace: 'nowrap',
+                fontSize: 12,
+              }}
+            >
+              <span style={{ color: 'var(--sub)' }}>配色</span>
+              <ThemeSwitch />
+              <span style={{ color: 'var(--sub)' }}>首頁風格</span>
+              <GameModeSwitch />
+              <span style={{ color: 'var(--sub)' }}>字級</span>
+              {/* 字級 大/中/小：中是預設，套用到整個畫面（含按鈕、留白），不只是文字。 */}
+              <span style={{ display: 'flex', gap: 2, alignItems: 'center', fontSize: 11 }}>
+                {(['small', 'medium', 'large'] as FontScale[]).map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => setScale(s)}
+                    aria-pressed={scale === s}
+                    style={{
+                      padding: '2px 6px',
+                      border: '1px solid ' + (scale === s ? 'var(--primary)' : 'var(--line-strong)'),
+                      background: scale === s ? 'var(--primary)' : 'var(--surface)',
+                      color: scale === s ? '#fff' : 'var(--sub)',
+                      borderRadius: 4,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {s === 'small' ? '小' : s === 'medium' ? '中' : '大'}
+                  </button>
+                ))}
+              </span>
+              <span style={{ color: 'var(--sub)' }}>點選音效</span>
+              <button
+                onClick={toggleMuted}
+                aria-pressed={!muted}
+                style={{ justifySelf: 'start', background: 'none', border: '1px solid var(--line-strong)', borderRadius: 4, cursor: 'pointer', fontSize: 11, padding: '2px 8px', color: 'var(--ink)' }}
+              >
+                {muted ? '🔕 已關閉' : '🔔 已開啟'}
+              </button>
+              <span style={{ color: 'var(--sub)' }}>背景音樂</span>
+              <BackgroundMusicPlayer emptyLabel="（尚未設定）" />
+            </div>
+          </span>
         )}
         <button
           onClick={handleLogout}
