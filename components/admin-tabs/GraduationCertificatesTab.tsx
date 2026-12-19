@@ -24,6 +24,7 @@ export default function GraduationCertificatesTab() {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [txLayout, setTxLayout] = useState<'grid' | 'credit'>('grid');
 
   useEffect(() => {
     letterPrincipal().then(setLetterName);
@@ -93,6 +94,19 @@ export default function GraduationCertificatesTab() {
     setBusy(false);
   }
 
+  // 批次印在校成績單：有勾選就印勾選的，沒勾就印整個畢業班（一次最多 60 人）
+  async function printTranscripts(preview: boolean) {
+    const pool = sel.size ? cands.filter((c) => sel.has(c.studentNo)) : cands;
+    if (!pool.length) return setMsg('沒有學生');
+    if (pool.length > 60) return setMsg(`共 ${pool.length} 位，一次最多 60 位；請先勾選要印的學生分批列印`);
+    setBusy(true); setMsg(`正在產生 ${pool.length} 份在校成績單…`);
+    try {
+      await openGraduationPdf('/api/admin/transcript', { studentNos: pool.map((c) => c.studentNo), level, layout: level === '小學' ? 'grid' : txLayout, preview });
+      setMsg(`已開啟 ${pool.length} 份在校成績單${preview ? '（樣本預覽）' : ''}`);
+    } catch (e: any) { setMsg('在校成績單產生失敗：' + e.message); }
+    setBusy(false);
+  }
+
   async function reprint(c: Cand) {
     try { await openGraduationPdf('/api/admin/graduation/pdf', { ids: [c.cert!.id] }); } catch (e: any) { setMsg(e.message); }
   }
@@ -141,6 +155,17 @@ export default function GraduationCertificatesTab() {
             <button onClick={() => setSel(new Set())} style={{ padding: '4px 10px' }}>取消</button>
             <button onClick={preview} disabled={busy} title="不登記字號、不留列印紀錄，印出有「樣本」浮水印的證書看版面" style={{ padding: '6px 12px' }}>預覽樣本（{sel.size || issuable.length}，不登記）</button>
             <button onClick={issueAndPrint} disabled={busy || !sel.size} style={{ padding: '6px 14px', background: 'var(--primary)', color: '#fff', border: 'none', borderRadius: 6 }}>登記字號並列印（{sel.size}）</button>
+          </div>
+          <div style={{ marginBottom: 8, display: 'flex', gap: 8, alignItems: 'center', fontSize: 13 }}>
+            在校成績單（{sel.size || cands.length} 位）：
+            {level !== '小學' && (
+              <select value={txLayout} onChange={(e) => setTxLayout(e.target.value as any)} style={{ padding: 4 }}>
+                <option value="grid">簡易版</option>
+                <option value="credit">學分版</option>
+              </select>
+            )}
+            <button onClick={() => printTranscripts(true)} disabled={busy} style={{ padding: '4px 10px' }}>預覽</button>
+            <button onClick={() => printTranscripts(false)} disabled={busy} style={{ padding: '4px 10px' }}>列印</button>
           </div>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr><th style={th}></th><th style={th}>班級</th><th style={th}>座號</th><th style={th}>學號</th><th style={th}>姓名</th><th style={th}>升級成績</th><th style={th}>判定</th><th style={th}>缺資料</th><th style={th}>證書</th></tr></thead>
