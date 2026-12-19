@@ -8,7 +8,7 @@ type Stu = { student_no: string; name: string; gender: string | null; status: st
 
 // 在校成績單：查學生（在校、轉學、畢業都可以）→ 選學段 → 預覽或列印。
 // 國小一律 6 學年版面；國高中可選「簡易版」（國小式、3 學年、不用學分）或「學分版」（原 Excel 樣式）。
-// 第一次開立不編字號（只留列印紀錄）；遺失要補發，請到「歷屆畢業生查詢」用「補發成績單」（補字號）。
+// 第一次開立不編字號（只留列印紀錄）；遺失要補發，請到「歷屆畢業生查詢」用「補發成績單」（補成字號）。
 export default function SchoolTranscriptTab() {
   const [q, setQ] = useState('');
   const [list, setList] = useState<Stu[]>([]);

@@ -5,7 +5,7 @@ import { pdfResponse, requireAcademic } from '@/lib/graduationServer';
 import { buildSchoolTranscript, studentLevels, TxLayout, TxLevel } from '@/lib/schoolTranscript';
 import { SchoolTranscriptDocument } from '@/lib/schoolTranscriptPdf';
 
-// 列印「已登記」的補發成績單（登記時拿到補字號）：版面與「在校成績單」相同，標題改為「補發成績單」並印補字號。
+// 列印「已登記」的補發成績單（登記時拿到補字號）：版面與「在校成績單」相同，標題改為「補發成績單」並印補成字號。
 // 學號＋姓名必須都對得上才取成績，因為舊學號曾被不同人重複使用，只比學號會印到別人的成績。
 export const maxDuration = 120;
 

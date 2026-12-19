@@ -8,7 +8,7 @@ registerNotoSansTC();
 //   grid  ：國小式版面（國小 6 學年、國高中 3 學年），每學期一欄成績，不用學分。
 //   credit：國高中學分版（原 Excel 樣式），每學期「學分＋成績」兩欄，另有實得學分、累計學分。
 // 左邊是各科成績與學期統計，右邊是出席記錄、歷年獎懲、歷年導師評語、簽章欄。
-// title／docNo：第一次開立是「在校成績單」不編號；補發時是「補發成績單」＋補字號。
+// title／docNo：第一次開立是「在校成績單」不編號；補發時是「補發成績單」＋補成字號。
 
 export type TranscriptPrintMeta = { title?: string; docNo?: string | null; issueDate: string; school?: string; watermark?: string };
 

@@ -10,7 +10,7 @@ type Row = {
 };
 
 // 歷屆畢業生查詢：姓名、學號、班級、字號都能搜；同名同姓用「畢業年＋班級＋座號」區分。
-// 可重印證書、補發證書、補發成績單（兩者字號都是補字第○○○○○○○號，共用同一組流水號）。
+// 可重印證書、補發證書、補發成績單（證書用補字第○○○○○○○號、成績單用補成字第○○○○○○○號，各自從 001 編號）。
 export default function GraduatesDirectoryTab() {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
@@ -56,14 +56,14 @@ export default function GraduatesDirectoryTab() {
     if (!r.student_no) return setMsg('這位畢業生沒有學號，沒有電子成績');
     const reason = prompt(`補發 ${r.name} 的成績單。補發原因：`); if (!reason) return;
     const date = prompt('補發日期（YYYY-MM-DD）：', todayBangkok()); if (!date) return;
-    if (!(await confirmReissue({ what: '成績單', who: `${r.name}（${r.graduation_year ?? '?'}年 ${r.level}，學號 ${r.student_no}）`, date, reason }))) return;
+    if (!(await confirmReissue({ what: '成績單', who: `${r.name}（${r.graduation_year ?? '?'}年 ${r.level}，學號 ${r.student_no}）`, date, reason, transcript: true }))) return;
     setBusy(true);
     try {
       const { data, error } = await supabase.rpc('issue_transcript_reissue', { p_certificate_id: r.id, p_reason: reason, p_issue_date: date });
       if (error) throw new Error(error.message);
       setMsg(`已登記補發成績單：${(data as any).reissue_no}`);
       await openGraduationPdf('/api/admin/graduation/transcript', { reissueId: (data as any).id });
-    } catch (e: any) { setMsg('失敗：' + e.message + '（若是「沒有電子成績」，補字號已用掉，請到登記簿作廢）'); }
+    } catch (e: any) { setMsg('失敗：' + e.message + '（補成字號已登記用掉；若要作廢請通知開發人員）'); }
     setBusy(false);
   }
 

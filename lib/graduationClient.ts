@@ -27,29 +27,30 @@ export async function latestPrincipal(): Promise<string> {
   return data?.principal_name ?? '';
 }
 
-// 預估補發會拿到的補字號（給確認視窗看；真正號碼以送出後資料庫給的為準，查不到就回傳 null）。
-export async function predictReissueNo(date: string): Promise<string | null> {
+// 預估補發會拿到的字號（給確認視窗看；真正號碼以送出後資料庫給的為準，查不到就回傳 null）。
+// 證書：補字第…號；成績單：補成字第…號。兩者各自從 001 編號（sql/183）。
+export async function predictReissueNo(date: string, transcript = false): Promise<string | null> {
   try {
     const { data: year, error: e1 } = await supabase.rpc('reissue_academic_year', { p_date: date });
     if (e1 || year == null) return null;
-    const { data: seq, error: e2 } = await supabase.rpc('next_reissue_seq', { p_year: year });
+    const { data: seq, error: e2 } = await supabase.rpc(transcript ? 'next_transcript_reissue_seq' : 'next_reissue_seq', { p_year: year });
     if (e2 || seq == null) return null;
-    return `補字第${year}${String(seq).padStart(3, '0')}號`;
+    return `${transcript ? '補成字' : '補字'}第${year}${String(seq).padStart(3, '0')}號`;
   } catch {
     return null;
   }
 }
 
 // 補發前的最後確認：列出誰、哪張作廢、新字號、日期、校長，按「確定」才送出。
-export async function confirmReissue(o: { what: string; who: string; oldNo?: string | null; date: string; principal?: string; reason: string; certType?: string | null }): Promise<boolean> {
-  const no = await predictReissueNo(o.date);
+export async function confirmReissue(o: { what: string; who: string; oldNo?: string | null; date: string; principal?: string; reason: string; certType?: string | null; transcript?: boolean }): Promise<boolean> {
+  const no = await predictReissueNo(o.date, o.transcript);
   const lines = [
     `確定要補發${o.what}嗎？`,
     '',
     `學生：${o.who}`,
     o.oldNo !== undefined ? `原證書：${o.oldNo ?? '（舊證書，未登錄字號）'} → 將標為「作廢」（不會刪除）` : '',
     o.certType ? `類別：${o.certType}` : '',
-    `新字號：${no ?? '補字號（送出時編號）'}${no ? '（預估）' : ''}`,
+    `新字號：${no ?? '（送出時編號）'}${no ? '（預估）' : ''}`,
     `補發日期：${o.date}`,
     o.principal !== undefined ? `校長：${o.principal}` : '',
     `補發原因：${o.reason}`,

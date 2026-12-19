@@ -273,7 +273,7 @@ language sql stable security definer set search_path = public as $$
     extract(year from p_date)::integer);
 $$;
 
--- 補發成績單登記（與補發證書共用「補字」流水號）
+-- 補發成績單登記（原與補發證書共用「補字」流水號；sql/183 起改用自己的「補成字」流水號）
 create table if not exists public.transcript_reissues (
   id uuid primary key default gen_random_uuid(),
   cert_year integer not null,                    -- 補字號裡的學年
