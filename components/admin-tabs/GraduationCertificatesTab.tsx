@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
-import { openGraduationPdf, latestPrincipal, letterPrincipal, todayBangkok } from '@/lib/graduationClient';
+import { openGraduationPdf, latestPrincipal, letterPrincipal, todayBangkok, confirmReissue } from '@/lib/graduationClient';
 
 type Cand = {
   enrollmentId: string; studentNo: string; name: string; className: string; seatNo: number; status: string;
@@ -103,6 +103,7 @@ export default function GraduationCertificatesTab() {
     if (!date) return;
     const pr = prompt('證書上的校長姓名：', principal || (await latestPrincipal()));
     if (!pr) return;
+    if (!(await confirmReissue({ what: `${c.cert!.cert_type}證書`, who: `${c.name}（${c.className} ${c.seatNo} 號，學號 ${c.studentNo}）`, oldNo: c.cert!.cert_no, date, principal: pr, reason, certType: c.cert!.cert_type }))) return;
     setBusy(true);
     try {
       const { data, error } = await supabase.rpc('reissue_graduation_certificate', { p_old_id: c.cert!.id, p_reason: reason, p_reissue_date: date, p_principal_name: pr });

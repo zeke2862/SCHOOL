@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { openGraduationPdf, latestPrincipal, todayBangkok } from '@/lib/graduationClient';
+import { openGraduationPdf, latestPrincipal, todayBangkok, confirmReissue } from '@/lib/graduationClient';
 
 type Row = {
   id: string; name: string; graduation_year: number | null; level: string; round_no: number | null; class_name: string | null; seat_no: number | null;
@@ -40,6 +40,8 @@ export default function GraduatesDirectoryTab() {
     if (!r.cert_type) { type = prompt('這張舊證書沒有記錄類別，請填「畢業」或「結業」：'); if (type !== '畢業' && type !== '結業') return setMsg('類別只能填 畢業 或 結業'); }
     const date = prompt('補發日期（YYYY-MM-DD）：', todayBangkok()); if (!date) return;
     const pr = prompt('證書上的校長姓名：', await latestPrincipal()); if (!pr) return;
+    const who = `${r.name}（${r.graduation_year ?? '?'}年 ${r.level} ${r.class_name ?? ''} ${r.seat_no ?? ''}號${r.student_no ? `，學號 ${r.student_no}` : ''}）`;
+    if (!(await confirmReissue({ what: `${type ?? r.cert_type}證書`, who, oldNo: r.cert_no, date, principal: pr, reason, certType: type ?? r.cert_type }))) return;
     setBusy(true);
     try {
       const { data, error } = await supabase.rpc('reissue_graduation_certificate', { p_old_id: r.id, p_reason: reason, p_reissue_date: date, p_principal_name: pr, p_cert_type: type });
@@ -54,6 +56,7 @@ export default function GraduatesDirectoryTab() {
     if (!r.student_no) return setMsg('這位畢業生沒有學號，沒有電子成績');
     const reason = prompt(`補發 ${r.name} 的成績單。補發原因：`); if (!reason) return;
     const date = prompt('補發日期（YYYY-MM-DD）：', todayBangkok()); if (!date) return;
+    if (!(await confirmReissue({ what: '成績單', who: `${r.name}（${r.graduation_year ?? '?'}年 ${r.level}，學號 ${r.student_no}）`, date, reason }))) return;
     setBusy(true);
     try {
       const { data, error } = await supabase.rpc('issue_transcript_reissue', { p_certificate_id: r.id, p_reason: reason, p_issue_date: date });
