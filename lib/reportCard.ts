@@ -281,7 +281,8 @@ async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache, ign
     if (r.event_type in disciplineCounts) disciplineCounts[r.event_type as (typeof DISCIPLINE_ITEMS)[number]] += Number(r.count ?? 1);
   });
 
-  // 歷屆畢業生的舊學期獎懲：系統沒有逐筆紀錄，改用原始成績單的學期累計（sql/185）。只顯示，不重算操行／獎懲分數。
+  // 歷屆畢業生的舊學期獎懲：系統沒有逐筆紀錄，改用原始成績單的學期累計（sql/185）。
+  // 欄位值就是當年加扣的分數，獎懲分照當時算法＝嘉獎＋小功＋大功－小過－大過（不套現行點數表、也不併入操行）。
   const { data: histConduct } = await supabaseAdmin
     .from('historical_conduct_totals')
     .select('commendation, minor_merit, major_merit, minor_demerit, major_demerit')
@@ -296,6 +297,9 @@ async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache, ign
     disciplineCounts.小過 = Number(histConduct.minor_demerit);
     disciplineCounts.大過 = Number(histConduct.major_demerit);
   }
+  const historicalAdj = histConduct
+    ? Math.round((disciplineCounts.嘉獎 + disciplineCounts.小功 + disciplineCounts.大功 - disciplineCounts.小過 - disciplineCounts.大過) * 100) / 100
+    : null;
 
   const conductValues = [conductRow?.politeness, conductRow?.dress, conductRow?.service, conductRow?.discipline].filter(
     (v): v is number => v !== null && v !== undefined
@@ -339,7 +343,7 @@ async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache, ign
     conduct,
     // 見 lib/ReportCardDocument.tsx 的 TermBlock.disciplineAdjustment 說明：跟
     // conduct.overall 裡加的是同一個數字，這裡另外存一份給成績單顯示用。
-    disciplineAdjustment: disciplineAdj === null || disciplineAdj === undefined ? null : Number(disciplineAdj),
+    disciplineAdjustment: historicalAdj ?? (disciplineAdj === null || disciplineAdj === undefined ? null : Number(disciplineAdj)),
     classSize: classSize ?? null,
     // 全班排名：跟「學業平均-總分」一樣，需要三項都鎖定、總分才穩定，維持只在
     // fullyReady 時顯示，避免印出「還會再變動」的排名讓人誤會是正式名次。
