@@ -119,9 +119,15 @@ export async function buildSchoolTranscript(studentNo: string, level: TxLevel, c
     : [{ data: [] as any[] }, { data: [] as any[] }];
   const inRange = (d: string, r?: [string, string]) => !!r && d >= r[0] && d <= r[1];
 
+  // 歷屆畢業生在系統點名上線前的學期累計（sql/184，只有畢業生有資料）
+  const { data: histRows } = await supabaseAdmin.from('historical_attendance_totals').select('*').eq('student_no', studentNo);
+  const histOf = new Map(((histRows ?? []) as any[]).map((h) => [`${h.academic_year}|${h.term}`, h] as const));
+  const HIST_COL: Record<string, string> = { 曠課: 'absent', 遲到: 'late', 早退: 'early_leave', 病假: 'sick_leave', 事假: 'personal_leave', 公假: 'official_leave' };
+
   const subjectWeight = new Map<string, { weight: number | null; year: number }>();
   const attendanceTotal: Record<string, number> = Object.fromEntries(ATT.map((k) => [k, 0]));
   let hasAttendanceRecord = false;
+  let leftEarly = false; // 早退不列在出席記錄表，但有早退就不算全勤
 
   // 各學年的成績單同時查（彼此沒有相依），比一年一年等快很多
   const results = await Promise.all(
@@ -159,7 +165,13 @@ export async function buildSchoolTranscript(studentNo: string, level: TxLevel, c
       }
       const r = rangeOf.get(`${g.year}|${t}`);
       let attendance: Record<string, number> | null = null;
-      if (covered(attStart, r)) {
+      const hist = histOf.get(`${g.year}|${t}`);
+      if (hist) {
+        hasAttendanceRecord = true;
+        attendance = Object.fromEntries(ATT.map((k) => [k, Number(hist[HIST_COL[k]] ?? 0)]));
+        for (const k of ATT) attendanceTotal[k] += attendance[k];
+        if (Number(hist.early_leave) > 0) leftEarly = true;
+      } else if (covered(attStart, r)) {
         hasAttendanceRecord = true;
         attendance = Object.fromEntries(ATT.map((k) => [k, 0]));
         for (const a of (attRows ?? []) as any[]) {
@@ -193,7 +205,7 @@ export async function buildSchoolTranscript(studentNo: string, level: TxLevel, c
   return {
     level, levelLabel: cfg.label, studentNo, name: stu.name, gender: stu.gender ?? null, subjects, years: out,
     attendanceTotal,
-    perfectAttendance: hasAttendanceRecord ? !attendancePartial && ATT.every((k) => attendanceTotal[k] === 0) : null,
+    perfectAttendance: hasAttendanceRecord ? !attendancePartial && !leftEarly && ATT.every((k) => attendanceTotal[k] === 0) : null,
     attendancePartial: hasAttendanceRecord && attendancePartial,
   };
 }

@@ -252,7 +252,22 @@ async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache, ign
   ((attRes.data as any[] | null) ?? []).forEach((r: any) => {
     if (r.status in attendanceCounts) attendanceCounts[r.status as (typeof ATTENDANCE_ITEMS)[number]] += 1;
   });
-  const isPerfectAttendance = ATTENDANCE_ITEMS.every((k) => attendanceCounts[k] === 0);
+  // 歷屆畢業生在系統點名上線前的學期：沒有逐日紀錄，改用匯入的學期累計（sql/184，只有畢業生有資料）。
+  const { data: hist } = await supabaseAdmin
+    .from('historical_attendance_totals')
+    .select('absent, late, sick_leave, personal_leave, official_leave, early_leave')
+    .eq('student_no', studentNo)
+    .eq('academic_year', cls.academic_year)
+    .eq('term', (enrollment as any).term)
+    .maybeSingle();
+  if (hist) {
+    attendanceCounts.曠課 = Number(hist.absent);
+    attendanceCounts.遲到 = Number(hist.late);
+    attendanceCounts.病假 = Number(hist.sick_leave);
+    attendanceCounts.事假 = Number(hist.personal_leave);
+    attendanceCounts.公假 = Number(hist.official_leave);
+  }
+  const isPerfectAttendance = ATTENDANCE_ITEMS.every((k) => attendanceCounts[k] === 0) && !Number(hist?.early_leave ?? 0);
 
   const disciplineCounts: Record<(typeof DISCIPLINE_ITEMS)[number], number> = {
     嘉獎: 0,
