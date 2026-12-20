@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { openGraduationPdf, latestPrincipal, todayBangkok, confirmReissue } from '@/lib/graduationClient';
+import { fetchReissues, isSamePerson, reprintReissue, Reissue } from '@/lib/reissueRecords';
 
 type Row = {
   id: string; name: string; graduation_year: number | null; level: string; round_no: number | null; class_name: string | null; seat_no: number | null;
@@ -10,26 +11,50 @@ type Row = {
 };
 
 // 歷屆畢業生查詢：姓名、學號、班級、字號都能搜；同名同姓用「畢業年＋班級＋座號」區分。
+// 每個人下面列出他所有的補發紀錄（可重印）。
 // 可重印證書、補發證書、補發成績單（證書用補字第○○○○○○○號、成績單用補成字第○○○○○○○號，各自從 001 編號）。
 export default function GraduatesDirectoryTab() {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState<Row[]>([]);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reissues, setReissues] = useState<Reissue[]>([]);
 
   async function search() {
     const t = q.trim().replace(/[,()%]/g, '');
     if (!t) return setMsg('請輸入姓名、學號、班級或字號');
     setBusy(true); setMsg('');
+    let filter = `name.ilike.%${t}%,student_no.eq.${t},class_name.ilike.%${t}%,cert_no.ilike.%${t}%`;
+    // 成績單的「補成字」號不在證書檢視裡：先查出是哪個學號，再一起搜
+    if (t.includes('補')) {
+      const { data: tx } = await supabase.from('transcript_reissues').select('student_no').ilike('reissue_no', `%${t}%`).limit(100);
+      const nos = [...new Set((tx ?? []).map((r: any) => r.student_no).filter(Boolean))];
+      if (nos.length) filter += `,student_no.in.(${nos.join(',')})`;
+    }
     const { data, error } = await supabase.from('graduation_certificate_directory').select('*')
-      .or(`name.ilike.%${t}%,student_no.eq.${t},class_name.ilike.%${t}%,cert_no.ilike.%${t}%`).order('name').order('graduation_year').limit(200);
-    setBusy(false);
-    if (error) return setMsg('查詢失敗：' + error.message);
+      .or(filter).order('name').order('graduation_year').limit(200);
+    if (error) { setBusy(false); return setMsg('查詢失敗：' + error.message); }
     setRows((data ?? []) as Row[]);
+    const loaded = await loadReissues((data ?? []) as Row[]);
+    setBusy(false);
+    if (!loaded) return;
     setMsg(`找到 ${data?.length ?? 0} 筆${(data?.length ?? 0) >= 200 ? '（只顯示前 200 筆，請縮小條件）' : ''}`);
+  }
+  async function loadReissues(list: Row[]) {
+    try {
+      setReissues(list.length ? await fetchReissues({ names: [...new Set(list.map((r) => r.name))] }) : []);
+      return true;
+    } catch (e: any) {
+      setReissues([]);
+      setMsg('補發紀錄載入失敗：' + e.message);
+      return false;
+    }
   }
   const sameCount = (name: string) => rows.filter((r) => r.name === name).length;
 
+  async function reprintRecord(x: Reissue) {
+    try { await reprintReissue(x); } catch (e: any) { setMsg('重印失敗：' + e.message); }
+  }
   async function reprint(r: Row) {
     try { await openGraduationPdf('/api/admin/graduation/pdf', { ids: [r.id] }); } catch (e: any) { setMsg(e.message); }
   }
@@ -58,12 +83,15 @@ export default function GraduatesDirectoryTab() {
     const date = prompt('補發日期（YYYY-MM-DD）：', todayBangkok()); if (!date) return;
     if (!(await confirmReissue({ what: '成績單', who: `${r.name}（${r.graduation_year ?? '?'}年 ${r.level}，學號 ${r.student_no}）`, date, reason, transcript: true }))) return;
     setBusy(true);
+    let issuedNo = '';
     try {
       const { data, error } = await supabase.rpc('issue_transcript_reissue', { p_certificate_id: r.id, p_reason: reason, p_issue_date: date });
       if (error) throw new Error(error.message);
-      setMsg(`已登記補發成績單：${(data as any).reissue_no}`);
+      issuedNo = (data as any).reissue_no;
+      setMsg(`已登記補發成績單：${issuedNo}`);
+      await loadReissues(rows);
       await openGraduationPdf('/api/admin/graduation/transcript', { reissueId: (data as any).id });
-    } catch (e: any) { setMsg('失敗：' + e.message + '（補成字號已登記用掉；若要作廢請通知開發人員）'); }
+    } catch (e: any) { setMsg('失敗：' + e.message + (issuedNo ? `（${issuedNo} 已登記，請在下方補發紀錄按「重印」，不要再按一次補發）` : '')); }
     setBusy(false);
   }
 
@@ -85,9 +113,14 @@ export default function GraduatesDirectoryTab() {
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr><th style={th}>姓名</th><th style={th}>畢業年</th><th style={th}>學段</th><th style={th}>屆</th><th style={th}>班級</th><th style={th}>座號</th><th style={th}>學號</th><th style={th}>證書字號</th><th style={th}>類別</th><th style={th}>操作</th></tr></thead>
             <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} style={r.status === '作廢' ? { color: '#999', textDecoration: 'line-through' } : undefined}>
-                  <td style={td}>{r.name}{sameCount(r.name) > 1 && <span style={{ background: '#fde68a', borderRadius: 8, padding: '0 6px', fontSize: 11, marginLeft: 4 }}>同名{sameCount(r.name)}</span>}</td>
+              {rows.map((r, i) => {
+                const mine = reissues.filter((x) => isSamePerson(x, r));
+                // 同一人有好幾列（原證書、補發證書、不同學段）時，紀錄只列在第一列下面
+                const first = rows.findIndex((o) => o.name === r.name && (r.student_no ? o.student_no === r.student_no : o.id === r.id)) === i;
+                return (
+                <Fragment key={r.id}>
+                <tr style={r.status === '作廢' ? { color: '#999', textDecoration: 'line-through' } : undefined}>
+                  <td style={td}>{r.name}{sameCount(r.name) > 1 && <span style={{ background: '#fde68a', borderRadius: 8, padding: '0 6px', fontSize: 11, marginLeft: 4 }}>同名{sameCount(r.name)}</span>}{mine.length > 0 && <span style={{ background: '#dbeafe', borderRadius: 8, padding: '0 6px', fontSize: 11, marginLeft: 4 }}>有補發</span>}</td>
                   <td style={td}>{r.graduation_year ?? ''}</td><td style={td}>{r.level}</td><td style={td}>{r.round_no ?? ''}</td><td style={td}>{r.class_name ?? ''}</td><td style={td}>{r.seat_no ?? ''}</td><td style={td}>{r.student_no ?? ''}</td>
                   <td style={td}>{r.cert_no ?? '（未登錄）'}{r.kind === '補發' ? '（補發）' : ''}</td><td style={td}>{r.cert_type ?? ''}</td>
                   <td style={td}>{r.status === '正常' && (<>
@@ -95,7 +128,22 @@ export default function GraduatesDirectoryTab() {
                     <button onClick={() => reissueCert(r)}>補發證書</button>{' '}
                     {r.student_no && <button onClick={() => reissueTranscript(r)}>補發成績單</button>}</>)}</td>
                 </tr>
-              ))}
+                {first && mine.length > 0 && (
+                  <tr>
+                    <td colSpan={10} style={{ ...td, whiteSpace: 'normal', paddingLeft: 24, background: 'var(--bg-soft, #f5f6f8)', fontSize: 12 }}>
+                      <strong>{r.name} 的補發紀錄</strong>
+                      {mine.map((x) => (
+                        <div key={x.id} style={{ marginTop: 3, color: x.state === '作廢' ? '#999' : undefined }}>
+                          {x.date}　{x.level ?? ''}{x.kind}　{x.no}　原因：{x.reason}　{x.state !== '正常' && `（${x.state}）`}
+                          {x.state === '正常' && <button onClick={() => reprintRecord(x)} style={{ marginLeft: 8 }}>重印</button>}
+                        </div>
+                      ))}
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>

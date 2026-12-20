@@ -190,6 +190,7 @@ export const HUBS: HubDef[] = [
       { key: 'promotion', label: '升級作業', show: (c) => c.academic },
       { key: 'graduation-certs', label: '畢業／結業證書', show: (c) => c.academic, hint: '依升級成績≥60發畢業、否則結業；登記字號、列印、補發' },
       { key: 'graduates', label: '歷屆畢業生查詢', show: (c) => c.academic, hint: '舊證書與新證書；重印、補發證書與成績單' },
+      { key: 'reissue-records', label: '補發紀錄', show: (c) => c.academic, hint: '各學年補發的證書與成績單件數、明細、重印、匯出' },
       { key: 'school-transcript', label: '在校成績單', show: (c) => c.academic, hint: '轉學生、畢業生、歷屆畢業生；國小 6 學年、國高中 3 學年' },
       { key: 'grade-progression', label: '年級升級對照表設定', show: (c) => c.academic },
       { key: 'documents', label: '學生歸檔文件查詢', show: (c) => c.academic || c.devDept },
