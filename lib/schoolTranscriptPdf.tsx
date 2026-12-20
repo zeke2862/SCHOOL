@@ -1,7 +1,6 @@
 import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
 import { registerNotoSansTC } from './pdfFonts';
 import type { SchoolTranscript, TxLayout, TxYear } from './schoolTranscript';
-import { ReportCoverPage, ReportCardData, ReportCardStyleConfig } from './ReportCardDocument';
 
 registerNotoSansTC();
 
@@ -9,8 +8,8 @@ registerNotoSansTC();
 //   grid  ：國小式版面（國小 6 學年、國高中 3 學年），每學期一欄成績，不用學分。
 //   credit：國高中學分版（原 Excel 樣式），每學期「學分＋成績」兩欄，另有實得學分、累計學分。
 // 左邊是各科成績（每學期各自的比重）與學期統計，右邊是逐學期出席記錄＋總計、歷年獎懲（學分版）、歷年導師評語、簽章欄。
-// 第一次開立是「在校成績單」不編號；補發時（reissue）前面加成績單外頁，標題「成績單」與校名同一行，
-// 補成字號印在開立日期前面。
+// 第一次開立是「在校成績單」不編號；補發時（reissue）標題「成績單」與校名同一行，補成字號印在開立日期前面。
+// 不附外頁：外頁說明是現行規定，跟當年的可能不一樣。上學期的欄／列塗底色方便區分。
 
 export type TranscriptPrintMeta = { docNo?: string | null; reissue?: boolean; issueDate: string; school?: string; watermark?: string };
 
@@ -19,15 +18,16 @@ const s = StyleSheet.create({
   page: { fontFamily: 'NotoSansTC', paddingVertical: 22, paddingHorizontal: 24, fontSize: 8 },
   school: { fontSize: 13, fontWeight: 700, textAlign: 'center' },
   title: { fontSize: 16, fontWeight: 700, textAlign: 'center', letterSpacing: 6, marginTop: 2 },
-  info: { flexDirection: 'row', marginTop: 6, marginBottom: 4, fontSize: 9 },
+  info: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 6, marginBottom: 4, fontSize: 9 },
   row: { flexDirection: 'row' },
   c: { borderRight: B, borderBottom: B, paddingVertical: 1.6, paddingHorizontal: 1, textAlign: 'center', justifyContent: 'center' },
   h: { backgroundColor: '#eee', fontWeight: 700 },
+  first: { backgroundColor: '#e3eefb' }, // 上學期底色
+  firstHead: { backgroundColor: '#cfe0f5' },
   box: { borderTop: B, borderLeft: B },
   side: { marginLeft: 8, flexGrow: 1 },
   body: { flexDirection: 'row', flexGrow: 1 },
   sideTitle: { fontWeight: 700, fontSize: 9, marginBottom: 2, marginTop: 6 },
-  foot: { marginTop: 4, fontSize: 7, color: '#444' },
 });
 
 const f = (v: number | null | undefined) => (v == null ? '' : String(Math.round(v * 100) / 100));
@@ -65,11 +65,11 @@ function LeftTable({ d, layout, width }: { d: SchoolTranscript; layout: TxLayout
   const subW = (k: Sub) => (k === 'score' ? termW - subs.filter((x) => x !== 'score').reduce((a, x) => a + Math.floor(termW * ratio[x]), 0) : Math.floor(termW * ratio[k]));
   const yw = termW * 2;
   const subLabel: Record<Sub, string> = { credit: '學分', weight: '比重', score: '成績' };
-  const label = (t: string, st?: any) => <Cell w={W0} st={[{ textAlign: 'left', paddingLeft: 3 }, st]}>{t}</Cell>;
+  const label = (t: string, st?: any) => <Cell w={W0} st={st}>{t}</Cell>;
 
   // 統計列：每學期一格（橫跨該學期的子欄位）；學年統計：每學年一格
   const perTerm = (fn: (t: NonNullable<TxYear['terms']['上學期']>, y: TxYear) => string) =>
-    d.years.flatMap((y, yi) => (['上學期', '下學期'] as const).map((t) => <Cell key={`${yi}${t}`} w={termW}>{y.terms[t] ? fn(y.terms[t]!, y) : ''}</Cell>));
+    d.years.flatMap((y, yi) => (['上學期', '下學期'] as const).map((t) => <Cell key={`${yi}${t}`} w={termW} st={t === '上學期' ? s.first : undefined}>{y.terms[t] ? fn(y.terms[t]!, y) : ''}</Cell>));
   const perYear = (fn: (y: TxYear) => string) => d.years.map((y, yi) => <Cell key={yi} w={yw}>{fn(y)}</Cell>);
 
   return (
@@ -84,11 +84,11 @@ function LeftTable({ d, layout, width }: { d: SchoolTranscript; layout: TxLayout
       </View>
       <View style={s.row}>
         <Cell w={W0} st={s.h}>學期</Cell>
-        {d.years.flatMap((_, i) => (['上', '下'] as const).map((t) => <Cell key={`${i}${t}`} w={termW} st={s.h}>{t}學期</Cell>))}
+        {d.years.flatMap((_, i) => (['上', '下'] as const).map((t) => <Cell key={`${i}${t}`} w={termW} st={[s.h, t === '上' ? s.firstHead : {}]}>{t}學期</Cell>))}
       </View>
       <View style={s.row}>
         <Cell w={W0} st={s.h}>科目</Cell>
-        {d.years.flatMap((_, i) => (['上', '下'] as const).flatMap((t) => subs.map((k) => <Cell key={`${i}${t}${k}`} w={subW(k)} st={[s.h, { fontSize: 6.5 }]}>{subLabel[k]}</Cell>)))}
+        {d.years.flatMap((_, i) => (['上', '下'] as const).flatMap((t) => subs.map((k) => <Cell key={`${i}${t}${k}`} w={subW(k)} st={[s.h, { fontSize: 6.5 }, t === '上' ? s.firstHead : {}]}>{subLabel[k]}</Cell>)))}
       </View>
       {d.subjects.map((sub) => (
         <View key={sub.name} style={s.row}>
@@ -102,7 +102,7 @@ function LeftTable({ d, layout, width }: { d: SchoolTranscript; layout: TxLayout
                 weight: has ? pct(tt!.weights[sub.name] ?? null) : '',
                 score: has ? f(tt!.scores[sub.name]) : tt ? '-' : '',
               };
-              return subs.map((k) => <Cell key={`${yi}${t}${k}`} w={subW(k)} st={k === 'weight' ? { fontSize: 6.5, color: '#444' } : undefined}>{val[k]}</Cell>);
+              return subs.map((k) => <Cell key={`${yi}${t}${k}`} w={subW(k)} st={[k === 'weight' ? { fontSize: 6.5, color: '#444' } : {}, t === '上學期' ? s.first : {}]}>{val[k]}</Cell>);
             })
           )}
         </View>
@@ -154,7 +154,7 @@ const ATT = ['曠課', '遲到', '病假', '事假', '公假'] as const;
 function SidePanel({ d, layout, width }: { d: SchoolTranscript; layout: TxLayout; width: number }) {
   const six = d.years.length === 6;
   const termLabel = (y: TxYear, t: '上學期' | '下學期') => `${d.level === '小學' ? yearLabel(y, d.level).replace('年級', '') : y.grade}${t === '上學期' ? '上' : '下'}`;
-  const rows = d.years.flatMap((y) => (['上學期', '下學期'] as const).map((t) => ({ label: termLabel(y, t), att: y.terms[t]?.attendance ?? null, exists: !!y.terms[t] })));
+  const rows = d.years.flatMap((y) => (['上學期', '下學期'] as const).map((t) => ({ label: termLabel(y, t), att: y.terms[t]?.attendance ?? null, exists: !!y.terms[t], shade: t === '上學期' ? s.first : {} })));
   const LW = 40;
   // react-pdf 用 flexGrow 撐開的格子量不到文字寬度（會被擠成直排），所以寬度一律算好
   const att6 = Math.floor((width - LW) / 5);
@@ -169,12 +169,12 @@ function SidePanel({ d, layout, width }: { d: SchoolTranscript; layout: TxLayout
         <View style={s.row}><Cell w={LW} st={s.h}>學期</Cell>{ATT.map((k) => <AC key={k} st={s.h}>{k}</AC>)}</View>
         {rows.map((r, i) => (
           <View key={i} style={s.row}>
-            <Cell w={LW}>{r.label}</Cell>
-            {r.att ? ATT.map((k) => <AC key={k}>{String(r.att![k] ?? 0)}</AC>) : <AC w={att6 * 5} st={{ color: '#666' }}>{r.exists ? '無電子點名紀錄' : ''}</AC>}
+            <Cell w={LW} st={r.shade}>{r.label}</Cell>
+            {r.att ? ATT.map((k) => <AC key={k} st={r.shade}>{String(r.att![k] ?? 0)}</AC>) : <AC w={att6 * 5} st={[{ color: '#666' }, r.shade]}>{r.exists ? '無電子點名紀錄' : ''}</AC>}
           </View>
         ))}
         <View style={s.row}>
-          <Cell w={LW} st={[s.h]}>{d.attendancePartial ? '總計*' : '總計'}</Cell>
+          <Cell w={LW} st={[s.h]}>總計</Cell>
           {ATT.map((k) => <AC key={k} st={{ fontWeight: 700 }}>{String(d.attendanceTotal[k] ?? 0)}</AC>)}
         </View>
         <View style={s.row}>
@@ -239,11 +239,12 @@ export function TranscriptPage({ d, layout, meta }: { d: SchoolTranscript; layou
         </>
       )}
       <View style={s.info}>
-        <Text style={{ width: 120 }}>學號：{d.studentNo}</Text>
-        <Text style={{ width: 160 }}>姓名：{d.name}</Text>
-        <Text style={{ width: 80 }}>性別：{d.gender ?? ''}</Text>
-        <Text style={{ width: 100 }}>學段：{d.levelLabel}</Text>
-        <Text style={{ flexGrow: 1, textAlign: 'right' }}>{meta.docNo ? `${meta.docNo}　　` : ''}開立日期：{meta.issueDate}</Text>
+        <Text>學號：{d.studentNo}</Text>
+        <Text>姓名：{d.name}</Text>
+        <Text>性別：{d.gender ?? ''}</Text>
+        <Text>學段：{d.levelLabel}</Text>
+        {meta.docNo ? <Text>{meta.docNo}</Text> : null}
+        <Text>開立日期：{meta.issueDate}</Text>
       </View>
       <View style={s.body}>
         <View style={{ alignSelf: 'flex-start' }}>
@@ -251,21 +252,14 @@ export function TranscriptPage({ d, layout, meta }: { d: SchoolTranscript; layou
         </View>
         <SidePanel d={d} layout={layout} width={794 - 8 - leftW} />
       </View>
-      <Text style={s.foot}>
-        說明：學期成績為期中、期末、平時依比重加權；學年成績＝上下學期學業平均的平均＋獎懲加減分，≥60 升級。成績未鎖定的學期不列印。電子成績自 2023 學年度起，空白學年表示無在校紀錄或無電子成績。「—」／「無電子點名紀錄」表示該學期系統尚無獎懲或點名資料（點名自 2026 年 5 月起）；總計*只含有紀錄的學期。
-      </Text>
       {meta.watermark ? <Watermark text={meta.watermark} /> : null}
     </Page>
   );
 }
 
-// cover：成績單外頁（封面說明頁）的資料與樣式，有給就排在內頁前面
-export type TranscriptCover = { data: ReportCardData; styleConfig: ReportCardStyleConfig };
-
-export function SchoolTranscriptDocument({ items, layout, meta, cover }: { items: SchoolTranscript[]; layout: TxLayout; meta: TranscriptPrintMeta; cover?: TranscriptCover }) {
+export function SchoolTranscriptDocument({ items, layout, meta }: { items: SchoolTranscript[]; layout: TxLayout; meta: TranscriptPrintMeta }) {
   return (
     <Document>
-      {cover ? <ReportCoverPage data={cover.data} styleConfig={cover.styleConfig} /> : null}
       {items.map((d, i) => <TranscriptPage key={i} d={d} layout={layout} meta={meta} />)}
     </Document>
   );

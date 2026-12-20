@@ -2,11 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { pdfResponse, requireAcademic } from '@/lib/graduationServer';
-import { getActiveReportCardStyle } from '@/lib/reportCard';
 import { buildSchoolTranscript, studentLevels, TxLayout, TxLevel } from '@/lib/schoolTranscript';
 import { SchoolTranscriptDocument } from '@/lib/schoolTranscriptPdf';
 
-// 列印「已登記」的補發成績單（登記時拿到補成字號）：成績單外頁＋與「在校成績單」相同版面的內頁，
+// 列印「已登記」的補發成績單（登記時拿到補成字號）：與「在校成績單」相同版面（不附外頁），
 // 標題「成績單」，開立日期前面印補成字號。
 // 學號＋姓名必須都對得上才取成績，因為舊學號曾被不同人重複使用，只比學號會印到別人的成績。
 export const maxDuration = 120;
@@ -30,10 +29,8 @@ export async function POST(req: NextRequest) {
   if ('error' in d) return NextResponse.json({ error: d.error }, { status: 400 });
   if (!d.years.some((y) => y.academicYear != null)) return NextResponse.json({ error: '這位畢業生沒有電子成績資料' }, { status: 400 });
 
-  // 外頁右下角的日期用開立日期
-  const cover = d.coverData ? { data: { ...d.coverData, printedAt: `${r.issue_date}T12:00:00+07:00` }, styleConfig: await getActiveReportCardStyle() } : undefined;
   const buf = await renderToBuffer(
-    <SchoolTranscriptDocument items={[d]} layout={layout === 'credit' ? 'credit' : 'grid'} cover={cover} meta={{ reissue: true, docNo: r.reissue_no, issueDate: r.issue_date }} />
+    <SchoolTranscriptDocument items={[d]} layout={layout === 'credit' ? 'credit' : 'grid'} meta={{ reissue: true, docNo: r.reissue_no, issueDate: r.issue_date }} />
   );
   await supabaseAdmin.from('graduation_print_log').insert({ doc_type: '補發成績單', transcript_reissue_id: r.id, printed_by: caller.userId });
   return pdfResponse(buf, 'transcript.pdf');

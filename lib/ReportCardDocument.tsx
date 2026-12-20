@@ -1404,12 +1404,6 @@ function CoverPage({
   );
 }
 
-// 只印外頁（補發成績單用：外頁＋歷年成績內頁）
-export function ReportCoverPage({ data, styleConfig }: { data: ReportCardData; styleConfig: ReportCardStyleConfig }) {
-  const { sheet, BORDER } = buildStyles(styleConfig);
-  return <CoverPage data={data} styles={sheet} BORDER={BORDER} labels={styleConfig.labels} layout={styleConfig.layout} />;
-}
-
 // 「預覽樣張」浮水印：絕對定位疊在頁面上，不影響版面排版。
 function SampleMark() {
   return (
