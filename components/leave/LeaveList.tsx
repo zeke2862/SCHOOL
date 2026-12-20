@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import type { TeacherOption } from './LeaveForm';
+import { TeacherOptgroups, useTeacherGroups } from './TeacherPicker';
 
 type Row = {
   id: string;
@@ -67,7 +68,7 @@ export function MyLeaveList({ teacherId, teacherNames, refreshKey }: { teacherId
             <tr key={r.id} style={{ borderBottom: '1px solid var(--line)', color: r.status === '已取消' ? 'var(--sub)' : undefined }}>
               <td style={{ padding: 8 }}>{r.substitute_date}</td>
               <td style={{ padding: 8 }}>第{r.period_no}節</td>
-              <td style={{ padding: 8 }}>{r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : ''}／{r.subject}</td>
+              <td style={{ padding: 8 }}>{r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : '社團'}／{r.subject}</td>
               <td style={{ padding: 8 }}>{r.leave_type ?? '—'}</td>
               <td style={{ padding: 8 }}>{r.substitute_teacher_id ? teacherNames[r.substitute_teacher_id] ?? '—' : '尚未安排'}</td>
               <td style={{ padding: 8 }}><Badge s={r.status} /></td>
@@ -92,6 +93,7 @@ export function PendingLeavePanel({ term, teachers, onChanged, refreshKey }: { t
   const [rows, setRows] = useState<Row[]>([]);
   const [opts, setOpts] = useState<Record<string, TeacherOption[]>>({});
   const [pick, setPick] = useState<Record<string, string>>({});
+  const teacherGroups = useTeacherGroups();
   const names = Object.fromEntries(teachers.map((t) => [t.id, t.name]));
 
   async function load() {
@@ -142,15 +144,13 @@ export function PendingLeavePanel({ term, teachers, onChanged, refreshKey }: { t
           <tr key={r.id} style={{ borderBottom: '1px solid var(--line)' }}>
             <td style={{ padding: 8 }}>{r.substitute_date}</td>
             <td style={{ padding: 8 }}>第{r.period_no}節</td>
-            <td style={{ padding: 8 }}>{r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : ''}／{r.subject}</td>
+            <td style={{ padding: 8 }}>{r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : '社團'}／{r.subject}</td>
             <td style={{ padding: 8 }}>{names[r.original_teacher_id] ?? '—'}</td>
             <td style={{ padding: 8 }}>{[r.leave_type, r.reason].filter(Boolean).join('／') || '—'}</td>
             <td style={{ padding: 8 }}>
               <select value={pick[r.id] ?? ''} onChange={(e) => setPick((p) => ({ ...p, [r.id]: e.target.value }))} style={{ padding: 5, minWidth: 150 }}>
                 <option value="">{opts[r.id] ? (opts[r.id].length ? '選空堂老師' : '查不到空堂老師') : '查詢中…'}</option>
-                {(opts[r.id] ?? []).map((t) => (
-                  <option key={t.id} value={t.id}>{t.name}</option>
-                ))}
+                <TeacherOptgroups teachers={opts[r.id] ?? []} groups={teacherGroups} />
               </select>
             </td>
             <td style={{ padding: 8 }}>
@@ -239,7 +239,7 @@ export function ApproveLeavePanel({ teachers, isLead, isPrincipal, onChanged, re
                   <tr key={r.id} style={{ borderTop: '1px dashed var(--line)' }}>
                     <td style={{ padding: '3px 6px' }}>{r.substitute_date}</td>
                     <td style={{ padding: '3px 6px' }}>第{r.period_no}節</td>
-                    <td style={{ padding: '3px 6px' }}>{r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : ''}／{r.subject}</td>
+                    <td style={{ padding: '3px 6px' }}>{r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : '社團'}／{r.subject}</td>
                     <td style={{ padding: '3px 6px' }}>代課：{r.substitute_teacher_id ? names[r.substitute_teacher_id] ?? '—' : '尚未選'}</td>
                   </tr>
                 ))}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { WEEKDAY_LABELS } from '@/lib/periodConfig';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
+import { CLUB_WEEKDAY, fetchClubSlots, type ClubSlot } from '@/lib/clubSchedule';
 
 // 查詢教師/班級課表：選一位老師或一個班級，直接看整週課表（星期一～六 × 各節次），
 // 不用像「學校課表」那樣一列一列看表格。開放給所有已登入使用者（老師本人也可以查自己的課表），
@@ -74,6 +75,14 @@ export default function ScheduleLookupPage() {
       }
       const next: Record<string, Cell> = {};
       let maxP = 8;
+      let clubs: ClubSlot[] = [];
+      if (mode === 'teacher') {
+        try {
+          clubs = await fetchClubSlots(queryYear, term, selectedId);
+        } catch (e: any) {
+          setLoadError(e.message);
+        }
+      }
       (data ?? []).forEach((r: any) => {
         const key = `${r.weekday}-${r.period_no}`;
         next[key] = {
@@ -82,6 +91,11 @@ export default function ScheduleLookupPage() {
           classLabel: r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : undefined,
         };
         if (r.period_no > maxP) maxP = r.period_no;
+      });
+      clubs.forEach((c) => {
+        const key = `${CLUB_WEEKDAY}-${c.period_no}`;
+        if (!next[key] || next[key].subject === '才藝') next[key] = { subject: c.name, classLabel: '社團' };
+        if (c.period_no > maxP) maxP = c.period_no;
       });
       setGrid(next);
       setMaxPeriod(maxP);

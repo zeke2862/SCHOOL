@@ -238,6 +238,7 @@ export default function MobileAttendancePage() {
       const { data: subRows } = await supabase
         .from('substitute_assignments')
         .select('class_id, period_no, subject, original_teacher_id, substitute_teacher_id')
+        .not('class_id', 'is', null) // 沒有班級的社團代課不用點名
         .eq('substitute_date', date)
         .in('status', ['已排定', '已完成'])
         .or(`original_teacher_id.eq.${teacherRowId},substitute_teacher_id.eq.${teacherRowId}`);

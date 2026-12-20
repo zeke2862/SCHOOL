@@ -4607,7 +4607,7 @@ export const TABLE_DEFS: TableDef[] = [
    {
     "name": "class_id",
     "type": "uuid",
-    "notNull": true,
+    "notNull": false,
     "hasDefault": false
    },
    {
@@ -4669,6 +4669,12 @@ export const TABLE_DEFS: TableDef[] = [
     "type": "ts",
     "notNull": true,
     "hasDefault": true
+   },
+   {
+    "name": "club_id",
+    "type": "uuid",
+    "notNull": false,
+    "hasDefault": false
    }
   ]
  },

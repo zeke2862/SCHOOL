@@ -10,6 +10,7 @@ import {
   buildTeachersWorkbook,
   downloadWorkbook,
 } from '@/lib/timetableExcel';
+import { CLUB_WEEKDAY, fetchClubSlots, type ClubSlot } from '@/lib/clubSchedule';
 import TimetableSheet from '@/components/scheduling/TimetableSheet';
 import { DEFAULT_TEMPLATE, TimetableTemplate, fillTemplate, loadTemplate, saveTemplate } from '@/lib/timetableTemplate';
 
@@ -22,7 +23,7 @@ import { DEFAULT_TEMPLATE, TimetableTemplate, fillTemplate, loadTemplate, saveTe
 
 type ClassRow = { id: string; department: string; grade_level: string; class_name: string; homeroom_teacher_id: string | null };
 type TeacherRow = { id: string; name: string };
-type Slot = { class_id: string; teacher_id: string; weekday: number; period_no: number; subject: string };
+type Slot = { class_id: string; teacher_id: string; weekday: number; period_no: number; subject: string; club?: boolean };
 
 const WEEKDAYS = ['一', '二', '三', '四', '五', '六'];
 const SLOTS: { weekday: number; period: number }[] = [
@@ -90,6 +91,7 @@ export default function TimetablePrint() {
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [teachers, setTeachers] = useState<TeacherRow[]>([]);
   const [slots, setSlots] = useState<Slot[]>([]);
+  const [clubs, setClubs] = useState<ClubSlot[]>([]);
   const [periodCfg, setPeriodCfg] = useState<Record<string, Record<number, number>>>({});
   const [tpl, setTpl] = useState<TimetableTemplate>(DEFAULT_TEMPLATE);
   const [loading, setLoading] = useState(true);
@@ -128,6 +130,11 @@ export default function TimetablePrint() {
       rows.push(...((data ?? []) as Slot[]));
       if (!data || data.length < 1000) break;
     }
+    try {
+      setClubs(await fetchClubSlots(t.academic_year, t.term));
+    } catch (e: any) {
+      setError(e.message);
+    }
     const cfg: Record<string, Record<number, number>> = {};
     (pc ?? []).forEach((r: any) => {
       const k = r.scope === '部別' ? r.scope_ref : '全校';
@@ -153,6 +160,7 @@ export default function TimetablePrint() {
     [classes]
   );
   const classById = useMemo(() => new Map(classes.map((c) => [c.id, c])), [classes]);
+  const slotTop = (x: Slot) => (x.club ? '社團' : classLabel(classById.get(x.class_id)!));
   const teacherById = useMemo(() => new Map(teachers.map((t) => [t.id, t])), [teachers]);
   const bySlotClass = useMemo(() => {
     const m = new Map<string, Slot>();
@@ -161,14 +169,18 @@ export default function TimetablePrint() {
   }, [slots]);
   const byTeacher = useMemo(() => {
     const m = new Map<string, Map<string, Slot[]>>();
-    slots.forEach((s) => {
+    // 教師課表：社團老師的星期六社團時段顯示社團，取代班級課表上掛名的「才藝」
+    const leads = new Set(clubs.map((c) => `${c.teacher_id}|${c.period_no}`));
+    const clubRows: Slot[] = clubs.map((c) => ({ class_id: '', teacher_id: c.teacher_id, weekday: CLUB_WEEKDAY, period_no: c.period_no, subject: c.name, club: true }));
+    const classRows = slots.filter((s) => !(s.weekday === CLUB_WEEKDAY && s.subject === '才藝' && leads.has(`${s.teacher_id}|${s.period_no}`)));
+    [...classRows, ...clubRows].forEach((s) => {
       const tm = m.get(s.teacher_id) ?? new Map<string, Slot[]>();
       const k = `${s.weekday}|${s.period_no}`;
       tm.set(k, [...(tm.get(k) ?? []), s]);
       m.set(s.teacher_id, tm);
     });
     return m;
-  }, [slots]);
+  }, [slots, clubs]);
 
   // 雜訊：欄位貼錯位時，科目名稱或班級名稱被當成「老師」存進了教師資料（例如「弟子規」「才藝」「一年忠」），
   // 還有測試帳號、測試班。這些不印、也不當成老師顯示。
@@ -259,7 +271,7 @@ export default function TimetablePrint() {
             const ss = byTeacher.get(t.id)?.get(`${w}|${p}`);
             if (!ss) return null;
             return {
-              top: ss.map((x) => classLabel(classById.get(x.class_id)!)).join('、'),
+              top: ss.map(slotTop).join('、'),
               bottom: Array.from(new Set(ss.map((x) => x.subject))).join('、'),
             };
           }}
@@ -296,7 +308,7 @@ export default function TimetablePrint() {
                 const ss = byTeacher.get(t.id)?.get(`${s.weekday}|${s.period}`);
                 return (
                   <td key={i}>
-                    {ss && <div className="cl">{ss.map((x) => classLabel(classById.get(x.class_id)!)).join('、')}</div>}
+                    {ss && <div className="cl">{ss.map(slotTop).join('、')}</div>}
                     {ss && <div className="sb">{Array.from(new Set(ss.map((x) => x.subject))).join('、')}</div>}
                   </td>
                 );
@@ -355,7 +367,7 @@ export default function TimetablePrint() {
     const ss = byTeacher.get(id)?.get(`${w}|${p}`);
     if (!ss) return null;
     return {
-      top: ss.map((x) => classLabel(classById.get(x.class_id)!)).join('、'),
+      top: ss.map(slotTop).join('、'),
       bottom: Array.from(new Set(ss.map((x) => x.subject))).join('、'),
     };
   };

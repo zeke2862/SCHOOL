@@ -8,6 +8,8 @@ import LeaveForm from '@/components/leave/LeaveForm';
 import { ApproveStaffLeavePanel, StaffLeaveForm, StaffLeaveList } from '@/components/leave/StaffLeave';
 import { ApproveLeavePanel, PendingLeavePanel } from '@/components/leave/LeaveList';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
+import { fetchTeacherPeriods, type TeacherPeriod } from '@/lib/clubSchedule';
+import { TeacherColumns, TeacherOptgroups, useTeacherGroups } from '@/components/leave/TeacherPicker';
 
 // 代課安排：登記某節課由誰代課。
 //
@@ -29,7 +31,7 @@ import { resolveCurrentTerm } from '@/lib/academicTerm';
 // 生效那一刻會觸發；送審中的申請要等核准後才會發通知）。
 
 type TeacherOption = { id: string; name: string };
-type PeriodOption = { class_id: string; period_no: number; subject: string; classLabel: string };
+type PeriodOption = TeacherPeriod;
 type AssignmentRow = {
   id: string;
   substitute_date: string;
@@ -87,6 +89,7 @@ function newEntry(teacherId: string, teacherName: string): BatchEntry {
 export default function SubstituteTeachingPage() {
   const perms = useDepartmentPermissions();
   const [leaveRefresh, setLeaveRefresh] = useState(0);
+  const teacherGroups = useTeacherGroups();
 
   const [teachers, setTeachers] = useState<TeacherOption[]>([]);
   const [teacherNameById, setTeacherNameById] = useState<Record<string, string>>({});
@@ -153,24 +156,13 @@ export default function SubstituteTeachingPage() {
     if (!leaveDate || !effectiveYear || !effectiveTerm) return;
     updateEntry(key, { loadingPeriods: true, periodNote: '' });
     const weekday = weekdayOfDate(leaveDate);
-    const { data, error } = await supabase
-      .from('class_schedule')
-      .select('class_id, period_no, subject, classes(grade_level, class_name)')
-      .eq('teacher_id', teacherId)
-      .eq('academic_year', effectiveYear)
-      .eq('term', effectiveTerm)
-      .eq('weekday', weekday)
-      .order('period_no');
-    if (error) {
-      updateEntry(key, { loadingPeriods: false, periodNote: '查詢這位老師當天的課表失敗：' + error.message });
+    let opts: PeriodOption[];
+    try {
+      opts = await fetchTeacherPeriods(teacherId, effectiveYear, effectiveTerm, weekday);
+    } catch (e: any) {
+      updateEntry(key, { loadingPeriods: false, periodNote: '查詢這位老師當天的課表失敗：' + e.message });
       return;
     }
-    const opts = (data ?? []).map((r: any) => ({
-      class_id: r.class_id,
-      period_no: r.period_no,
-      subject: r.subject,
-      classLabel: r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : '',
-    }));
     updateEntry(key, {
       loadingPeriods: false,
       periodOptions: opts,
@@ -284,6 +276,7 @@ export default function SubstituteTeachingPage() {
           academic_year: effectiveYear,
           term: effectiveTerm,
           class_id: p.class_id,
+          ...(p.club_id ? { club_id: p.club_id } : {}),
           weekday,
           period_no: p.period_no,
           subject: p.subject,
@@ -473,35 +466,25 @@ export default function SubstituteTeachingPage() {
                     {entry.availableNote && <p style={{ fontSize: 12, color: '#A36A00', marginBottom: 6 }}>{entry.availableNote}</p>}
                     {entry.availableTeachers === null && <p style={{ fontSize: 12, color: 'var(--sub)' }}>查詢中…</p>}
                     {entry.availableTeachers && entry.availableTeachers.length > 0 && !entry.showAllTeachersFallback && (
-                      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                        {entry.availableTeachers.map((t) => (
-                          <label key={t.id} style={{ fontSize: 13, display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <input
-                              type="radio"
-                              name={`substitute-${entry.key}`}
-                              checked={entry.substituteTeacherId === t.id}
-                              onChange={() => updateEntry(entry.key, { substituteTeacherId: t.id })}
-                            />
-                            {t.name}
-                          </label>
-                        ))}
-                      </div>
+                      <TeacherColumns
+                        name={`substitute-${entry.key}`}
+                        teachers={entry.availableTeachers}
+                        groups={teacherGroups}
+                        value={entry.substituteTeacherId}
+                        onChange={(id) => updateEntry(entry.key, { substituteTeacherId: id })}
+                      />
                     )}
                     {(entry.showAllTeachersFallback || (entry.availableTeachers && entry.availableTeachers.length === 0)) && (
-                      <select
-                        value={entry.substituteTeacherId}
-                        onChange={(e) => updateEntry(entry.key, { substituteTeacherId: e.target.value })}
-                        style={{ padding: 6, marginTop: 4 }}
-                      >
-                        <option value="">從全體教師選擇（請自行確認是否真的沒課）</option>
-                        {teachers
-                          .filter((t) => t.id !== entry.teacherId)
-                          .map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.name}
-                            </option>
-                          ))}
-                      </select>
+                      <>
+                        <p style={{ fontSize: 12, color: 'var(--sub)', margin: '4px 0' }}>全體教師（請自行確認是否真的沒課）</p>
+                        <TeacherColumns
+                          name={`substitute-${entry.key}`}
+                          teachers={teachers.filter((t) => t.id !== entry.teacherId)}
+                          groups={teacherGroups}
+                          value={entry.substituteTeacherId}
+                          onChange={(id) => updateEntry(entry.key, { substituteTeacherId: id })}
+                        />
+                      </>
                     )}
                     {entry.availableTeachers && entry.availableTeachers.length > 0 && !entry.showAllTeachersFallback && (
                       <button
@@ -553,7 +536,7 @@ export default function SubstituteTeachingPage() {
             {assignments.map((a) => (
               <tr key={a.id} style={{ borderBottom: '1px solid var(--line)' }}>
                 <td style={{ padding: 8 }}>{a.substitute_date}</td>
-                <td style={{ padding: 8 }}>{a.classes ? `${a.classes.grade_level}${a.classes.class_name}` : '—'}</td>
+                <td style={{ padding: 8 }}>{a.classes ? `${a.classes.grade_level}${a.classes.class_name}` : '社團'}</td>
                 <td style={{ padding: 8 }}>第{a.period_no}節</td>
                 <td style={{ padding: 8 }}>{a.subject}</td>
                 <td style={{ padding: 8 }}>{teacherNameById[a.original_teacher_id] ?? '—'}</td>
@@ -562,9 +545,7 @@ export default function SubstituteTeachingPage() {
                     <span style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                       <select value={fixPick} onChange={(e) => setFixPick(e.target.value)} style={{ padding: 4 }}>
                         <option value="">{fixOpts.length ? '選新的代課教師' : '查詢中…'}</option>
-                        {fixOpts.map((t) => (
-                          <option key={t.id} value={t.id}>{t.name}</option>
-                        ))}
+                        <TeacherOptgroups teachers={fixOpts} groups={teacherGroups} />
                       </select>
                       <button onClick={() => submitFix(a)} style={{ fontSize: 12, padding: '4px 8px' }}>確定</button>
                       <button onClick={() => setFixId(null)} style={{ fontSize: 12, padding: '4px 8px' }}>取消修正</button>

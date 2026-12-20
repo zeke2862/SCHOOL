@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import { fetchTeacherPeriods } from '@/lib/clubSchedule';
+import { TeacherColumns, useTeacherGroups } from './TeacherPicker';
 
 // 請假＋順便選代課老師。
 //   mode='self'  ：一般教師替「自己」請假（老師固定是自己）。
@@ -16,7 +18,8 @@ type PeriodRow = {
   key: string; // date|period
   date: string;
   weekday: number;
-  class_id: string;
+  class_id: string | null;
+  club_id: string | null;
   period_no: number;
   subject: string;
   classLabel: string;
@@ -55,6 +58,7 @@ export default function LeaveForm(props: {
 }) {
   const { mode, userId, term, teachers, fixedTeacherId, onDone } = props;
   const [teacherId, setTeacherId] = useState(fixedTeacherId ?? '');
+  const teacherGroups = useTeacherGroups();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [leaveType, setLeaveType] = useState('事假');
@@ -85,27 +89,19 @@ export default function LeaveForm(props: {
       const blocks: DayBlock[] = [];
       for (const date of dates) {
         const weekday = weekdayOf(date);
-        const { data, error } = await supabase
-          .from('class_schedule')
-          .select('class_id, period_no, subject, classes(grade_level, class_name)')
-          .eq('teacher_id', teacherId)
-          .eq('academic_year', term.academic_year)
-          .eq('term', term.term)
-          .eq('weekday', weekday)
-          .order('period_no');
-        if (error) {
-          setNote('讀取課表失敗：' + error.message);
+        let found;
+        try {
+          found = await fetchTeacherPeriods(teacherId, term.academic_year, term.term, weekday);
+        } catch (e: any) {
+          setNote('讀取課表失敗：' + e.message);
           setLoading(false);
           return;
         }
-        const periods: PeriodRow[] = (data ?? []).map((r: any) => ({
+        const periods: PeriodRow[] = found.map((r) => ({
+          ...r,
           key: `${date}|${r.period_no}`,
           date,
           weekday,
-          class_id: r.class_id,
-          period_no: r.period_no,
-          subject: r.subject,
-          classLabel: r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : '',
           selected: true,
           substituteId: '',
         }));
@@ -152,6 +148,7 @@ export default function LeaveForm(props: {
       academic_year: term.academic_year,
       term: term.term,
       class_id: p.class_id,
+      ...(p.club_id ? { club_id: p.club_id } : {}),
       weekday: p.weekday,
       period_no: p.period_no,
       subject: p.subject,
@@ -266,17 +263,23 @@ export default function LeaveForm(props: {
                 </label>
                 {p.selected && (
                   <>
-                    <select value={p.substituteId} onChange={(e) => patch(p.key, { substituteId: e.target.value })} style={{ padding: 5, fontSize: 13, minWidth: 200 }}>
-                      <option value="">
-                        {opt === 'loading' || opt === undefined ? '查詢空堂老師中…' : '先不選代課老師（待安排）'}
-                      </option>
-                      {(showAll ? teachers.filter((t) => t.id !== teacherId) : Array.isArray(opt) ? opt : []).map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name}
-                          {showAll ? '' : '（空堂）'}
-                        </option>
-                      ))}
-                    </select>
+                    <div style={{ flexBasis: '100%' }}>
+                      <p style={{ fontSize: 12, color: 'var(--sub)', margin: '2px 0 4px' }}>
+                        {opt === 'loading' || opt === undefined ? '查詢空堂老師中…' : '代課老師（空堂）'}
+                        <label style={{ marginLeft: 10, cursor: 'pointer' }}>
+                          <input type="radio" name={`sub-${p.key}`} checked={!p.substituteId} onChange={() => patch(p.key, { substituteId: '' })} /> 先不選（待安排）
+                        </label>
+                      </p>
+                      {(showAll || (Array.isArray(opt) && opt.length > 0)) && (
+                        <TeacherColumns
+                          name={`sub-${p.key}`}
+                          teachers={showAll ? teachers.filter((t) => t.id !== teacherId) : (opt as TeacherOption[])}
+                          groups={teacherGroups}
+                          value={p.substituteId}
+                          onChange={(id) => patch(p.key, { substituteId: id })}
+                        />
+                      )}
+                    </div>
                     {Array.isArray(opt) && opt.length === 0 && !showAll && <span style={{ fontSize: 11, color: '#A36A00' }}>這節查不到空堂老師</span>}
                     {SHOW_PICK_ALL_TEACHERS && !showAll && (
                       <button type="button" onClick={() => setShowAllFor((s) => ({ ...s, [p.key]: true }))} style={{ fontSize: 11, background: 'none', border: 'none', color: 'var(--primary-ink)', cursor: 'pointer' }}>
