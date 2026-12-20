@@ -43,6 +43,7 @@ export const RESTORE_TABLES = [
   'staff_notifications',
   'student_remarks',
   'historical_attendance_totals', // 歷屆畢業生舊學期出缺席累計（sql/184）
+  'historical_conduct_totals', // 歷屆畢業生舊學期獎懲累計（sql/185）
   'submission_windows',
   'correction_requests',
   'guardians',
@@ -159,6 +160,7 @@ export const BACKUP_TABLES: readonly string[] = [...RESTORE_TABLES, ...BACKUP_ON
 // 這個欄位一定要是 not null，才能用 `.not(column, 'is', null)` 撈到/刪到全部列。
 const MATCH_ALL_COLUMN: Record<string, string> = {
   historical_attendance_totals: 'student_no',
+  historical_conduct_totals: 'student_no',
   grading_rules: 'academic_year',
   conduct_point_defaults: 'item',
   clock_employee_map: 'device_code', // 主鍵是打卡機代碼（int），沒有 id 欄
@@ -230,6 +232,7 @@ export const ATTENDANCE_EXCEPTIONS_ONLY = true;
 /** 這張表要用哪個唯一鍵 upsert（還原時資料庫觸發器可能已經先自動建立了同一列） */
 const RESTORE_UPSERT_KEY: Record<string, string> = {
   historical_attendance_totals: 'student_no,academic_year,term',
+  historical_conduct_totals: 'student_no,academic_year,term',
   attendance_roll_calls: 'class_id,record_date,period_no',
   attendance_roll_call_savers: 'class_id,record_date,period_no,teacher_id',
 };

@@ -195,7 +195,7 @@ function SidePanel({ d, layout, width }: { d: SchoolTranscript; layout: TxLayout
                 {(['嘉獎', '小功', '大功', '警告', '小過', '大過'] as const).map((k) => {
                   const known = (['上學期', '下學期'] as const).some((t) => y.terms[t]?.discipline);
                   const v = (['上學期', '下學期'] as const).reduce((a, t) => a + (y.terms[t]?.discipline?.[k] ?? 0), 0);
-                  return <AC key={k} w={dis6}>{!y.academicYear ? '' : known ? String(v) : '—'}</AC>;
+                  return <AC key={k} w={dis6}>{!y.academicYear ? '' : known ? String(Math.round(v * 100) / 100) : '—'}</AC>;
                 })}
               </View>
             ))}

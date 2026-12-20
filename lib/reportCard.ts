@@ -281,6 +281,22 @@ async function buildTermBlock(enrollmentId: string, cache?: ReportCardCache, ign
     if (r.event_type in disciplineCounts) disciplineCounts[r.event_type as (typeof DISCIPLINE_ITEMS)[number]] += Number(r.count ?? 1);
   });
 
+  // 歷屆畢業生的舊學期獎懲：系統沒有逐筆紀錄，改用原始成績單的學期累計（sql/185）。只顯示，不重算操行／獎懲分數。
+  const { data: histConduct } = await supabaseAdmin
+    .from('historical_conduct_totals')
+    .select('commendation, minor_merit, major_merit, minor_demerit, major_demerit')
+    .eq('student_no', studentNo)
+    .eq('academic_year', cls.academic_year)
+    .eq('term', (enrollment as any).term)
+    .maybeSingle();
+  if (histConduct) {
+    disciplineCounts.嘉獎 = Number(histConduct.commendation);
+    disciplineCounts.小功 = Number(histConduct.minor_merit);
+    disciplineCounts.大功 = Number(histConduct.major_merit);
+    disciplineCounts.小過 = Number(histConduct.minor_demerit);
+    disciplineCounts.大過 = Number(histConduct.major_demerit);
+  }
+
   const conductValues = [conductRow?.politeness, conductRow?.dress, conductRow?.service, conductRow?.discipline].filter(
     (v): v is number => v !== null && v !== undefined
   );

@@ -126,6 +126,11 @@ export async function buildSchoolTranscript(studentNo: string, level: TxLevel, c
   const histOf = new Map(((histRows ?? []) as any[]).map((h) => [`${h.academic_year}|${h.term}`, h] as const));
   const HIST_COL: Record<string, string> = { 曠課: 'absent', 遲到: 'late', 早退: 'early_leave', 病假: 'sick_leave', 事假: 'personal_leave', 公假: 'official_leave' };
 
+  // 歷屆畢業生舊學期獎懲累計（sql/185，原始成績單的數值）
+  const { data: conductRows } = await supabaseAdmin.from('historical_conduct_totals').select('*').eq('student_no', studentNo);
+  const conductHistOf = new Map(((conductRows ?? []) as any[]).map((h) => [`${h.academic_year}|${h.term}`, h] as const));
+  const CONDUCT_COL: Record<string, string> = { 嘉獎: 'commendation', 小功: 'minor_merit', 大功: 'major_merit', 小過: 'minor_demerit', 大過: 'major_demerit' };
+
   const subjectWeight = new Map<string, { weight: number | null; year: number }>();
   const attendanceTotal: Record<string, number> = Object.fromEntries(ATT.map((k) => [k, 0]));
   let hasAttendanceRecord = false;
@@ -182,7 +187,10 @@ export async function buildSchoolTranscript(studentNo: string, level: TxLevel, c
         }
       } else attendancePartial = true;
       let discipline: Record<string, number> | null = null;
-      if (covered(evStart, r)) {
+      const conductHist = conductHistOf.get(`${g.year}|${t}`);
+      if (conductHist) {
+        discipline = Object.fromEntries(DIS.map((k) => [k, Number(conductHist[CONDUCT_COL[k]] ?? 0)]));
+      } else if (covered(evStart, r)) {
         discipline = Object.fromEntries(DIS.map((k) => [k, 0]));
         for (const e of (evRows ?? []) as any[]) if (inRange(e.event_date, r) && e.event_type in discipline) discipline[e.event_type] += Number(e.count ?? 1);
       }

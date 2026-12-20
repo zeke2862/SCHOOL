@@ -306,7 +306,7 @@ export async function fillReportCardXlsx(templateBuffer: Buffer, data: ReportCar
   for (const [item, row] of Object.entries(DISCIPLINE_ITEM_ROWS)) {
     const a = spring?.ready ? spring.discipline[item as keyof typeof spring.discipline] : 0;
     const b = fall?.ready ? fall.discipline[item as keyof typeof fall.discipline] : 0;
-    setCell(detail, `T${row}`, (a ?? 0) + (b ?? 0));
+    setCell(detail, `T${row}`, Math.round(((a ?? 0) + (b ?? 0)) * 100) / 100);
   }
 
   // 升留級：同 PDF（只有下學期成績單且兩學期都有成績才判定）

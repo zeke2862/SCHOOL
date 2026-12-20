@@ -982,7 +982,7 @@ function AttendanceDisciplinePanel({
             const total = (springV ?? 0) + (fallV ?? 0);
             const dSpringV = spring?.discipline[discKey];
             const dFallV = fall?.discipline[discKey];
-            const dTotal = (dSpringV ?? 0) + (dFallV ?? 0);
+            const dTotal = Math.round(((dSpringV ?? 0) + (dFallV ?? 0)) * 100) / 100;
             return (
               <View style={[styles.row, { flex: 1, minHeight: 0 }]} key={i}>
                 <View style={[styles.cellLeftLabel, styles.attnItemCol]}>
