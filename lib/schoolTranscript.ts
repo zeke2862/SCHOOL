@@ -1,5 +1,6 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { createReportCardCache, getReportCardResult, ReportCardCache } from '@/lib/reportCard';
+import type { ReportCardData } from '@/lib/ReportCardDocument';
 import { promotionSummary } from '@/lib/promotion';
 
 // ⚠️ 只能在伺服器端使用。
@@ -49,6 +50,7 @@ export type SchoolTranscript = {
   gender: string | null;
   subjects: { name: string; weight: number | null }[];
   years: TxYear[];
+  coverData: ReportCardData | null; // 最後一個學年的成績單資料，印外頁用
   attendanceTotal: Record<string, number>;
   perfectAttendance: boolean | null; // null：在校期間完全沒有點名紀錄，無法判斷
   attendancePartial: boolean; // 有些學期沒有點名紀錄，總計只含有紀錄的學期
@@ -202,8 +204,10 @@ export async function buildSchoolTranscript(studentNo: string, level: TxLevel, c
     .map(([name, w]) => ({ name, weight: w.weight }))
     .sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0) || a.name.localeCompare(b.name));
 
+  const coverData = results.flatMap((r) => (r && !('reason' in r) ? [r.data] : [])).at(-1) ?? null;
+
   return {
-    level, levelLabel: cfg.label, studentNo, name: stu.name, gender: stu.gender ?? null, subjects, years: out,
+    level, levelLabel: cfg.label, studentNo, name: stu.name, gender: stu.gender ?? null, subjects, years: out, coverData,
     attendanceTotal,
     perfectAttendance: hasAttendanceRecord ? !attendancePartial && !leftEarly && ATT.every((k) => attendanceTotal[k] === 0) : null,
     attendancePartial: hasAttendanceRecord && attendancePartial,

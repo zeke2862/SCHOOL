@@ -1,6 +1,7 @@
 import { Document, Page, Text, View, StyleSheet } from '@react-pdf/renderer';
 import { registerNotoSansTC } from './pdfFonts';
 import type { SchoolTranscript, TxLayout, TxYear } from './schoolTranscript';
+import { ReportCoverPage, ReportCardData, ReportCardStyleConfig } from './ReportCardDocument';
 
 registerNotoSansTC();
 
@@ -8,22 +9,23 @@ registerNotoSansTC();
 //   grid  ：國小式版面（國小 6 學年、國高中 3 學年），每學期一欄成績，不用學分。
 //   credit：國高中學分版（原 Excel 樣式），每學期「學分＋成績」兩欄，另有實得學分、累計學分。
 // 左邊是各科成績（每學期各自的比重）與學期統計，右邊是逐學期出席記錄＋總計、歷年獎懲（學分版）、歷年導師評語、簽章欄。
-// title／docNo：第一次開立是「在校成績單」不編號；補發時是「補發成績單」＋補成字號。
+// 第一次開立是「在校成績單」不編號；補發時（reissue）前面加成績單外頁，標題「成績單」與校名同一行，
+// 補成字號印在開立日期前面。
 
-export type TranscriptPrintMeta = { title?: string; docNo?: string | null; issueDate: string; school?: string; watermark?: string };
+export type TranscriptPrintMeta = { docNo?: string | null; reissue?: boolean; issueDate: string; school?: string; watermark?: string };
 
 const B = '0.6pt solid #000';
 const s = StyleSheet.create({
   page: { fontFamily: 'NotoSansTC', paddingVertical: 22, paddingHorizontal: 24, fontSize: 8 },
   school: { fontSize: 13, fontWeight: 700, textAlign: 'center' },
   title: { fontSize: 16, fontWeight: 700, textAlign: 'center', letterSpacing: 6, marginTop: 2 },
-  docNo: { textAlign: 'center', fontSize: 9, marginTop: 1 },
   info: { flexDirection: 'row', marginTop: 6, marginBottom: 4, fontSize: 9 },
   row: { flexDirection: 'row' },
   c: { borderRight: B, borderBottom: B, paddingVertical: 1.6, paddingHorizontal: 1, textAlign: 'center', justifyContent: 'center' },
   h: { backgroundColor: '#eee', fontWeight: 700 },
   box: { borderTop: B, borderLeft: B },
   side: { marginLeft: 8, flexGrow: 1 },
+  body: { flexDirection: 'row', flexGrow: 1 },
   sideTitle: { fontWeight: 700, fontSize: 9, marginBottom: 2, marginTop: 6 },
   foot: { marginTop: 4, fontSize: 7, color: '#444' },
 });
@@ -211,7 +213,8 @@ function SidePanel({ d, layout, width }: { d: SchoolTranscript; layout: TxLayout
           </View>
         ))}
       </View>
-      <View style={[s.row, { marginTop: 16, justifyContent: 'space-between', fontSize: 9 }]}>
+      {/* 三長簽章與關防固定在右欄最底下 */}
+      <View style={[s.row, { marginTop: 'auto', paddingTop: 16, justifyContent: 'space-between', fontSize: 9 }]}>
         <Text>校長：＿＿＿＿＿</Text>
         <Text>教務：＿＿＿＿＿</Text>
         <Text>訓導：＿＿＿＿＿</Text>
@@ -223,21 +226,29 @@ function SidePanel({ d, layout, width }: { d: SchoolTranscript; layout: TxLayout
 
 export function TranscriptPage({ d, layout, meta }: { d: SchoolTranscript; layout: TxLayout; meta: TranscriptPrintMeta }) {
   padV = d.years.length === 6 ? 1.6 : 3;
+  const school = meta.school ?? '泰國清萊雲南會館附屬美賽華雲學校';
   const leftW = layout === 'credit' ? 520 : d.years.length === 6 ? 540 : 470;
   return (
     <Page size="A4" orientation="landscape" style={s.page}>
-      <Text style={s.school}>{meta.school ?? '泰國清萊雲南會館附屬美賽華雲學校'}</Text>
-      <Text style={s.title}>{meta.title ?? '在校成績單'}</Text>
-      {meta.docNo ? <Text style={s.docNo}>{meta.docNo}</Text> : null}
+      {meta.reissue ? (
+        <Text style={s.school}>{`${school}　成績單`}</Text>
+      ) : (
+        <>
+          <Text style={s.school}>{school}</Text>
+          <Text style={s.title}>在校成績單</Text>
+        </>
+      )}
       <View style={s.info}>
         <Text style={{ width: 120 }}>學號：{d.studentNo}</Text>
         <Text style={{ width: 160 }}>姓名：{d.name}</Text>
         <Text style={{ width: 80 }}>性別：{d.gender ?? ''}</Text>
         <Text style={{ width: 100 }}>學段：{d.levelLabel}</Text>
-        <Text style={{ flexGrow: 1, textAlign: 'right' }}>開立日期：{meta.issueDate}</Text>
+        <Text style={{ flexGrow: 1, textAlign: 'right' }}>{meta.docNo ? `${meta.docNo}　　` : ''}開立日期：{meta.issueDate}</Text>
       </View>
-      <View style={[s.row, { alignItems: 'flex-start' }]}>
-        <LeftTable d={d} layout={layout} width={leftW} />
+      <View style={s.body}>
+        <View style={{ alignSelf: 'flex-start' }}>
+          <LeftTable d={d} layout={layout} width={leftW} />
+        </View>
         <SidePanel d={d} layout={layout} width={794 - 8 - leftW} />
       </View>
       <Text style={s.foot}>
@@ -248,6 +259,14 @@ export function TranscriptPage({ d, layout, meta }: { d: SchoolTranscript; layou
   );
 }
 
-export function SchoolTranscriptDocument({ items, layout, meta }: { items: SchoolTranscript[]; layout: TxLayout; meta: TranscriptPrintMeta }) {
-  return <Document>{items.map((d, i) => <TranscriptPage key={i} d={d} layout={layout} meta={meta} />)}</Document>;
+// cover：成績單外頁（封面說明頁）的資料與樣式，有給就排在內頁前面
+export type TranscriptCover = { data: ReportCardData; styleConfig: ReportCardStyleConfig };
+
+export function SchoolTranscriptDocument({ items, layout, meta, cover }: { items: SchoolTranscript[]; layout: TxLayout; meta: TranscriptPrintMeta; cover?: TranscriptCover }) {
+  return (
+    <Document>
+      {cover ? <ReportCoverPage data={cover.data} styleConfig={cover.styleConfig} /> : null}
+      {items.map((d, i) => <TranscriptPage key={i} d={d} layout={layout} meta={meta} />)}
+    </Document>
+  );
 }
