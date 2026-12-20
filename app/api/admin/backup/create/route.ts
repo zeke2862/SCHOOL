@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -16,6 +17,8 @@ export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
   if (!CLOUD_BACKUP) return NextResponse.json({ error: CLOUD_BACKUP_OFF_MESSAGE }, { status: 409 });
+  const demoGuard = demoBlocked('建立備份');
+  if (demoGuard) return demoGuard;
   try {
     const authHeader = req.headers.get('authorization');
     const token = authHeader?.replace('Bearer ', '');

@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 
@@ -7,6 +8,8 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 // 改成自己的、藉此接管帳號）；密碼驗證方式是伺服器端用 service role 直接嘗試登入
 // 一次，不影響使用者目前瀏覽器裡的 session。
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('更改信箱');
+  if (demoGuard) return demoGuard;
   try {
     const { newEmail, currentPassword } = (await req.json()) as { newEmail: string; currentPassword: string };
     if (!newEmail || !currentPassword) {

@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -5,6 +6,8 @@ import { withEffectiveRole } from '@/lib/effectiveRole';
 // 刪除指定的孤兒登入帳號（auth.users 有、app_users 沒有的那種）。
 // 刪除前重新確認一次「真的還是孤兒」，避免跟同時間新增帳號的操作打架。
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('刪除帳號');
+  if (demoGuard) return demoGuard;
   try {
     const { targetAuthUserId } = (await req.json()) as { targetAuthUserId: string };
     if (!targetAuthUserId) return NextResponse.json({ error: '缺少必要欄位' }, { status: 400 });

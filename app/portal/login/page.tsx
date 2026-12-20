@@ -4,6 +4,8 @@ export const dynamic = 'force-dynamic';
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabaseClient';
+import { IS_DEMO } from '@/lib/demoMode';
+import { DEMO_PARENT } from '@/lib/demoAccounts';
 
 // 【2026-08-28 改版】家長／學生查詢入口改用「登入代碼＋手機號碼」一步登入，不再
 // 需要信箱／驗證信這一段：手機號碼直接跟學籍資料/監護人資料裡登記的電話比對
@@ -128,6 +130,21 @@ function PortalLoginPageInner() {
         <b>第一次使用</b>請輸入後按「第一次使用？申請帳號」，申請會送給班導師核對手機號碼，核准後就能登入；之後直接按「登入」即可。查詢。
       </p>
 
+      {IS_DEMO && (
+        <div style={{ marginBottom: 16, padding: 12, borderRadius: 10, border: '1px solid var(--line)', background: 'var(--surface)' }}>
+          <p style={{ fontSize: 13, color: 'var(--sub)', margin: '0 0 8px' }}>體驗版示範帳號：{DEMO_PARENT.label}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setLoginCode(DEMO_PARENT.loginCode);
+              setPhone(DEMO_PARENT.phone);
+            }}
+            style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid var(--primary)', background: 'var(--surface)', color: 'var(--primary-ink)', cursor: 'pointer' }}
+          >
+            填入示範帳號，再按「登入」
+          </button>
+        </div>
+      )}
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <input
           placeholder="登入代碼（例如 HY0123）"
@@ -149,9 +166,9 @@ function PortalLoginPageInner() {
         <button type="submit" disabled={submitting} style={{ padding: 12, background: submitting ? '#999' : 'var(--primary)', color: '#fff', border: 'none', borderRadius: 8 }}>
           {submitting ? '登入中…' : '登入'}
         </button>
-        <button type="button" onClick={handleRegister} disabled={registering} style={{ padding: 12, background: 'var(--surface)', color: 'var(--primary-ink)', border: '1px solid var(--primary)', borderRadius: 8 }}>
+        {!IS_DEMO && <button type="button" onClick={handleRegister} disabled={registering} style={{ padding: 12, background: 'var(--surface)', color: 'var(--primary-ink)', border: '1px solid var(--primary)', borderRadius: 8 }}>
           {registering ? '送出中…' : '第一次使用？申請帳號'}
-        </button>
+        </button>}
         <p style={{ fontSize: 13, color: 'var(--sub)' }}>登入時如果顯示「代碼與手機不相符」，代表這支手機還沒登記，請按上面的「申請帳號」，等班導師核准。</p>
       </form>
     </main>

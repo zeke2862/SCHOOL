@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { validateNewPassword } from '@/lib/weakPasswords';
 import { pwnedCount, PWNED_MESSAGE } from '@/lib/pwnedPassword';
 import { NextRequest, NextResponse } from 'next/server';
@@ -7,6 +8,8 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 // 密碼登入端點看成功或失敗，不動任何 client 的 session），通過才更新成新密碼。
 // 密碼本身不寫入任何紀錄。
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('更改密碼');
+  if (demoGuard) return demoGuard;
   try {
     const { currentPassword, newPassword } = (await req.json()) as { currentPassword: string; newPassword: string };
     if (!currentPassword || !newPassword) {

@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -16,6 +17,8 @@ const ROLE_LEVEL: Record<UserRole, number> = {
 };
 
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('變更帳號角色');
+  if (demoGuard) return demoGuard;
   try {
     const { targetUserId, newRole } = (await req.json()) as { targetUserId: string; newRole: UserRole };
     if (!targetUserId || !newRole) {

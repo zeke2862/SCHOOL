@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -20,6 +21,8 @@ export const maxDuration = 300;
 //    請求本文，是因為 Vercel Serverless Function 的請求本文大小上限是 4.5MB，
 //    全校資料的備份檔很容易超過。
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('還原備份');
+  if (demoGuard) return demoGuard;
   let uploadPathToCleanUp: string | null = null;
   try {
     const body = (await req.json()) as { backupId?: string; uploadPath?: string };

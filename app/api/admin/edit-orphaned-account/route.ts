@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -18,6 +19,8 @@ const TEACHER_ROLES: UserRole[] = ['homeroom_teacher', 'subject_teacher'];
 // 直接幫它補上「姓名＋角色」讓帳號變成可以正常使用，不用刪除掉再重新邀請一次
 // （重新邀請對方還要重新收信/重新設定密碼，如果對方其實已經能用這組帳密登入，補資料更省事）。
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('修改帳號');
+  if (demoGuard) return demoGuard;
   try {
     const { targetAuthUserId, name, role, bindTeacherId } = (await req.json()) as {
       targetAuthUserId: string;

@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { timingSafeEqual } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
@@ -66,6 +67,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('匯入打卡資料');
+  if (demoGuard) return demoGuard;
   const caller = await authenticate(req);
   if (caller instanceof NextResponse) return caller;
 

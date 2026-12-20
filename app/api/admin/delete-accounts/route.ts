@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -30,6 +31,8 @@ const NULLABLE_REFERENCES: Array<{ table: string; column: string }> = [
 ];
 
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('刪除帳號');
+  if (demoGuard) return demoGuard;
   try {
     const { targetUserIds } = (await req.json()) as { targetUserIds: string[] };
     if (!targetUserIds || targetUserIds.length === 0) {

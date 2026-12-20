@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -25,6 +26,8 @@ const TERMS = ['上學期', '下學期'];
 // - attendance：出缺勤只記錄「學號＋日期」，不是用「學年度＋學期」直接關聯，沒辦法在這裡安全地只清掉
 //   單一學期，避免誤刪到其他學期的紀錄。如需清除出缺勤，請個別處理。
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('清除學期資料');
+  if (demoGuard) return demoGuard;
   try {
     const { academicYear, term, skipBackup } = (await req.json()) as { academicYear: number; term: string; skipBackup?: boolean };
     if (!academicYear || !TERMS.includes(term)) {

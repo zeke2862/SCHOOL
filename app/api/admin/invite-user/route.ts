@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -22,6 +23,8 @@ const ALLOWED_TARGETS: Record<string, UserRole[]> = {
 const TEACHER_ROLES: UserRole[] = ['homeroom_teacher', 'subject_teacher'];
 
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('建立帳號');
+  if (demoGuard) return demoGuard;
   try {
     const body = (await req.json()) as {
       email: string;

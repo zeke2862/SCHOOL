@@ -11,6 +11,8 @@ import { getGameMode } from '@/lib/gameMode';
 import { MFA_ROLES, verifyMfaCode } from '@/lib/mfa';
 import { mfaFromSession } from '@/lib/mfaGate';
 import TurnstileWidget, { TURNSTILE_SITE_KEY, type TurnstileHandle } from '@/components/TurnstileWidget';
+import { IS_DEMO } from '@/lib/demoMode';
+import { DEMO_ACCOUNTS, DEMO_PASSWORD, DemoAccount } from '@/lib/demoAccounts';
 
 type CardKey = 'staff' | 'parent';
 
@@ -283,7 +285,7 @@ export default function LoginPage() {
 
   async function completeLogin(weakLogin: boolean) {
     // 用已公開的預設密碼登入的教職員：標記成下次一定要改密碼（layout 會擋在 /change-password）
-    if (weakLogin) {
+    if (!IS_DEMO && weakLogin) {
       const { data: sess } = await supabase.auth.getSession();
       const accessToken = sess.session?.access_token;
       if (accessToken) {
@@ -291,6 +293,23 @@ export default function LoginPage() {
       }
     }
     await enterSystem();
+  }
+
+  // 體驗版：一鍵用示範帳號登入（帳密是公開的，只存在體驗站資料庫）。
+  // 不走上面的「弱密碼就強制改密碼」流程，因為體驗版封鎖了改密碼。
+  async function demoLogin(acc: DemoAccount) {
+    setError(null);
+    setBusy(true);
+    try {
+      const { error: signInError } = await supabase.auth.signInWithPassword({ email: acc.email, password: DEMO_PASSWORD });
+      if (signInError) {
+        setError('示範帳號登入失敗：' + signInError.message + '（可能尚未建立示範資料）');
+        return;
+      }
+      await enterSystem();
+    } finally {
+      setBusy(false);
+    }
   }
 
   // 登入成功之後決定要去哪一頁（一般登入、用驗證碼改完密碼後都走這裡）
@@ -458,7 +477,28 @@ export default function LoginPage() {
         </div>
       )}
 
-      {!forgotMode ? (
+      {IS_DEMO && !forgotMode && (
+        <div style={{ marginBottom: 20 }}>
+          <p style={{ fontSize: 13, color: 'var(--sub)', margin: '0 0 8px' }}>體驗版：選一個身分，一鍵進入（不用輸入帳密）</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {DEMO_ACCOUNTS.map((a) => (
+              <button
+                key={a.key}
+                type="button"
+                disabled={busy}
+                onClick={() => demoLogin(a)}
+                style={{ textAlign: 'left', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--line)', background: 'var(--surface)', cursor: busy ? 'default' : 'pointer' }}
+              >
+                <span style={{ display: 'block', fontSize: 14, color: 'var(--ink)' }}>{a.label}</span>
+                <span style={{ display: 'block', fontSize: 12, color: 'var(--sub)', marginTop: 2 }}>{a.desc}</span>
+              </button>
+            ))}
+          </div>
+          {error && <p style={{ color: '#A32D2D', fontSize: 13 }}>{error}</p>}
+          <p style={{ fontSize: 12, color: 'var(--sub)', margin: '12px 0 0' }}>想看家長畫面？回上一頁選「家長/學生登入口」。</p>
+        </div>
+      )}
+      {IS_DEMO ? null : !forgotMode ? (
         <>
           <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <input

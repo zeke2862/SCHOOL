@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { IS_DEMO } from '@/lib/demoMode';
 import { CLOUD_BACKUP, CLOUD_BACKUP_OFF_MESSAGE } from '@/lib/cloudBackup';
 import { startBackupJob, findResumableJob, stepBackupJob, putState } from '@/lib/backupJob';
 
@@ -33,6 +34,17 @@ export async function GET(req: NextRequest) {
   }
   if (authHeader !== `Bearer ${expected}`) {
     return NextResponse.json({ error: '驗證失敗' }, { status: 401 });
+  }
+
+  // 體驗版：不做備份，改成每天把資料庫還原成最初的示範資料（見 demo/README.md）。
+  // 這樣體驗站不用另外多一個排程（Vercel 免費方案排程數量有限），正式站完全不受影響。
+  if (IS_DEMO) {
+    const { error } = await supabaseAdmin.rpc('demo_reset');
+    if (error) {
+      console.error('[cron/daily-backup] demo_reset failed:', error);
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+    return NextResponse.json({ success: true, demoReset: true });
   }
 
   if (!CLOUD_BACKUP) return NextResponse.json({ success: true, skipped: true, reason: CLOUD_BACKUP_OFF_MESSAGE });

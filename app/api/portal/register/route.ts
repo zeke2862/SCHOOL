@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { flushOutbox } from '@/lib/outbox';
@@ -18,6 +19,8 @@ const OK_MAX_PER_IP = 30;
 // （登入驗證仍然是 app/api/portal/request-login）。
 
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('申請家長帳號');
+  if (demoGuard) return demoGuard;
   const ip = clientIp(req.headers);
   const failKey = `register:fail:${ip}`;
   const okKey = `register:ok:${ip}`;

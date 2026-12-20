@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -14,6 +15,8 @@ import { loadBackupSnapshot } from '@/lib/backupRestore';
 // 權限）。改成透過這支 API（service role）統一處理，不管內容存在哪裡、
 // 不管操作者是 system_admin_s／admin_a／admin_b 哪個管理員角色，都能正確下載。
 export async function GET(req: NextRequest) {
+  const demoGuard = demoBlocked('下載備份');
+  if (demoGuard) return demoGuard;
   try {
     const id = req.nextUrl.searchParams.get('id');
     if (!id) return NextResponse.json({ error: '缺少 id' }, { status: 400 });

@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -17,6 +18,8 @@ const ROLE_LEVEL: Record<UserRole, number> = {
 // 並留下異動紀錄。跟密碼不同，信箱是登入用的識別碼，改完之後對方要用「新信箱」
 // 登入（密碼不變）。
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('更改信箱');
+  if (demoGuard) return demoGuard;
   try {
     const { targetUserId, newEmail } = (await req.json()) as { targetUserId: string; newEmail: string };
     if (!targetUserId || !newEmail) {

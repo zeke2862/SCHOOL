@@ -23,3 +23,6 @@ tools/clock-sync/.sync-state.json
 
 # 內含學生個資的名單（放在專案根目錄時也不要被誤提交）
 /*.xlsx
+
+# 體驗站資料庫連線（含金鑰與資料庫密碼）
+demo/.env.demo

@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { flushOutbox } from '@/lib/outbox';
@@ -10,6 +11,8 @@ export const dynamic = 'force-dynamic';
 let lastRun = 0;
 
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('寄送通知信');
+  if (demoGuard) return demoGuard;
   const token = req.headers.get('authorization')?.replace('Bearer ', '');
   if (!token) return NextResponse.json({ error: '未登入' }, { status: 401 });
   const { data: auth, error } = await supabaseAdmin.auth.getUser(token);

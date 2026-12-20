@@ -8,7 +8,7 @@
     "start": "next start",
     "postinstall": "patch-package",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types tools/unit-tests/core.test.mjs && node --experimental-strip-types tools/competition-sql-test/scoring.test.mjs && node --experimental-strip-types tools/competition-sql-test/judge.test.mjs"
+    "test": "node --experimental-strip-types tools/unit-tests/core.test.mjs && node --experimental-strip-types tools/unit-tests/demo.test.mjs && node --experimental-strip-types tools/competition-sql-test/scoring.test.mjs && node --experimental-strip-types tools/competition-sql-test/judge.test.mjs"
   },
   "dependencies": {
     "@react-pdf/renderer": "^4.9.2",

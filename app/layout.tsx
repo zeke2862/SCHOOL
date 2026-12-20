@@ -1,6 +1,7 @@
 import './globals.css';
 import LangSwitch from '@/components/LangSwitch';
 import OpenInBrowser from '@/components/OpenInBrowser';
+import DemoBanner from '@/components/DemoBanner';
 
 export const metadata = {
   title: '學校成績系統',
@@ -18,6 +19,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body style={{ margin: 0 }}>
+        <DemoBanner />
         <OpenInBrowser />
         {children}
         <LangSwitch />

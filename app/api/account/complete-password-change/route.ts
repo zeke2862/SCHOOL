@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { validateNewPassword } from '@/lib/weakPasswords';
@@ -9,6 +10,8 @@ import { pwnedCount, PWNED_MESSAGE } from '@/lib/pwnedPassword';
 // 不需要使用者對 app_users 有直接寫入權限（跟 reset-password／invite-user 等其他
 // 帳號管理 API 一樣的做法）。
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('更改密碼');
+  if (demoGuard) return demoGuard;
   try {
     const { newPassword } = (await req.json()) as { newPassword: string };
     if (!newPassword) {

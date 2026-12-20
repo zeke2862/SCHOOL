@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -5,6 +6,8 @@ import { withEffectiveRole } from '@/lib/effectiveRole';
 // 批次版的「刪除孤兒登入帳號」：跟 /api/admin/delete-orphaned-account（單筆）邏輯一樣，
 // 只是一次接受多個 targetAuthUserIds，逐筆刪除、逐筆回報結果，其中一筆失敗不會擋住其他筆繼續刪。
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('刪除帳號');
+  if (demoGuard) return demoGuard;
   try {
     const { targetAuthUserIds } = (await req.json()) as { targetAuthUserIds: string[] };
     if (!Array.isArray(targetAuthUserIds) || targetAuthUserIds.length === 0) {

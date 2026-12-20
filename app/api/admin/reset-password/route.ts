@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { withEffectiveRole } from '@/lib/effectiveRole';
@@ -16,6 +17,8 @@ const ROLE_LEVEL: Record<UserRole, number> = {
 
 // 高權限管理者協助重製密碼：只能重製「階層低於自己」的帳號密碼，並留下異動紀錄（不記錄實際密碼內容）。
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('重設密碼');
+  if (demoGuard) return demoGuard;
   try {
     const body = (await req.json()) as { targetUserId: string; newPassword?: string; generate?: boolean };
     const { targetUserId } = body;

@@ -1,3 +1,4 @@
+import { demoBlocked } from '@/lib/demoGuard';
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { getCaller } from '@/lib/serverAuth';
@@ -37,6 +38,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const demoGuard = demoBlocked('建立臨時帳號');
+  if (demoGuard) return demoGuard;
   const a = await authorize(req);
   if (a.err) return a.err;
   try {
@@ -101,6 +104,8 @@ export async function POST(req: NextRequest) {
 
 // 延長到期日，或立即停用（expiresOn 傳 'now'）
 export async function PATCH(req: NextRequest) {
+  const demoGuard = demoBlocked('建立臨時帳號');
+  if (demoGuard) return demoGuard;
   const a = await authorize(req);
   if (a.err) return a.err;
   const { id, expiresOn } = (await req.json()) as { id: string; expiresOn: string };
