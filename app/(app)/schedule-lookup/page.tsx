@@ -28,7 +28,7 @@ export default function ScheduleLookupPage() {
   const [academicYear, setAcademicYear] = useState<number | null>(null);
   const [term, setTerm] = useState<string | null>(null);
   const [grid, setGrid] = useState<Record<string, Cell>>({}); // key: `${weekday}-${period}`
-  const [maxPeriod, setMaxPeriod] = useState(8);
+  const [maxPeriod, setMaxPeriod] = useState(5); // 週六最多 5 節；有排到更後面的節次才往下展開
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -74,7 +74,7 @@ export default function ScheduleLookupPage() {
         return;
       }
       const next: Record<string, Cell> = {};
-      let maxP = 8;
+      let maxP = 5;
       let clubs: ClubSlot[] = [];
       if (mode === 'teacher') {
         try {
