@@ -67,7 +67,8 @@ export default function GraduatesDirectoryTab() {
     let type: string | null = null;
     if (!r.cert_type) { type = prompt('這張舊證書沒有記錄類別，請填「畢業」或「結業」：'); if (type !== '畢業' && type !== '結業') return setMsg('類別只能填 畢業 或 結業'); }
     const date = prompt('補發日期（YYYY-MM-DD）：', todayBangkok()); if (!date) return;
-    const pr = prompt('證書上的校長姓名：', await latestPrincipal()); if (!pr) return;
+    const pr = await latestPrincipal(); // 直接用現任校長，不另外詢問
+    if (!pr) return setMsg('找不到現任校長姓名，請先到聘書設定或證書設定填寫校長');
     const who = `${r.name}（${r.graduation_year ?? '?'}年 ${r.level} ${r.class_name ?? ''} ${r.seat_no ?? ''}號${r.student_no ? `，學號 ${r.student_no}` : ''}）`;
     if (!(await confirmReissue({ what: `${type ?? r.cert_type}證書`, who, oldNo: r.cert_no, date, principal: pr, reason, certType: type ?? r.cert_type }))) return;
     setBusy(true);

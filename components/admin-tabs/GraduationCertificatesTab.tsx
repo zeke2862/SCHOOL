@@ -118,8 +118,8 @@ export default function GraduationCertificatesTab() {
     if (!reason) return;
     const date = prompt('補發日期（YYYY-MM-DD）：', todayBangkok());
     if (!date) return;
-    const pr = prompt('證書上的校長姓名：', principal || (await latestPrincipal()));
-    if (!pr) return;
+    const pr = await latestPrincipal(); // 直接用現任校長，不另外詢問
+    if (!pr) return setMsg('找不到現任校長姓名，請先到聘書設定或證書設定填寫校長');
     if (!(await confirmReissue({ what: `${c.cert!.cert_type}證書`, who: `${c.name}（${c.className} ${c.seatNo} 號，學號 ${c.studentNo}）`, oldNo: c.cert!.cert_no, date, principal: pr, reason, certType: c.cert!.cert_type }))) return;
     setBusy(true);
     try {
