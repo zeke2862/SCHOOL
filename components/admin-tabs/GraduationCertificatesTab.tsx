@@ -110,6 +110,9 @@ export default function GraduationCertificatesTab() {
   async function reprint(c: Cand) {
     try { await openGraduationPdf('/api/admin/graduation/pdf', { ids: [c.cert!.id] }); } catch (e: any) { setMsg(e.message); }
   }
+  async function reprintThai(c: Cand) {
+    try { await openGraduationPdf('/api/admin/graduation/pdf-thai', { ids: [c.cert!.id] }); } catch (e: any) { setMsg(e.message); }
+  }
   async function reissue(c: Cand) {
     const reason = prompt(`補發 ${c.name} 的${c.cert!.cert_type}證書（舊證書將作廢）。\n請填補發原因（例：遺失）：`);
     if (!reason) return;
@@ -177,7 +180,7 @@ export default function GraduationCertificatesTab() {
                   <td style={td}>{c.score ?? <span title={c.reason ?? ''} style={{ color: '#b45309' }}>算不出</span>}</td>
                   <td style={td}>{c.result}</td>
                   <td style={{ ...td, color: c.missing.length ? '#b45309' : undefined }}>{c.missing.join('、')}</td>
-                  <td style={td}>{c.cert ? (<>{c.cert.cert_no}　<button onClick={() => reprint(c)}>重印</button> <button onClick={() => reissue(c)}>補發</button></>) : ''}</td>
+                  <td style={td}>{c.cert ? (<>{c.cert.cert_no}　<button onClick={() => reprint(c)}>重印</button> <button onClick={() => reprintThai(c)}>泰文版</button> <button onClick={() => reissue(c)}>補發</button></>) : ''}</td>
                 </tr>
               ))}
             </tbody>

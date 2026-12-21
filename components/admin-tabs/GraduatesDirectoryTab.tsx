@@ -58,6 +58,9 @@ export default function GraduatesDirectoryTab() {
   async function reprint(r: Row) {
     try { await openGraduationPdf('/api/admin/graduation/pdf', { ids: [r.id] }); } catch (e: any) { setMsg(e.message); }
   }
+  async function reprintThai(r: Row) {
+    try { await openGraduationPdf('/api/admin/graduation/pdf-thai', { ids: [r.id] }); } catch (e: any) { setMsg(e.message); }
+  }
   async function reissueCert(r: Row) {
     const reason = prompt(`補發 ${r.name}（${r.graduation_year ?? '?'}年 ${r.level} ${r.class_name ?? ''} ${r.seat_no ?? ''}號）的證書，原證書將作廢。\n補發原因：`);
     if (!reason) return;
@@ -125,6 +128,7 @@ export default function GraduatesDirectoryTab() {
                   <td style={td}>{r.cert_no ?? '（未登錄）'}{r.kind === '補發' ? '（補發）' : ''}</td><td style={td}>{r.cert_type ?? ''}</td>
                   <td style={td}>{r.status === '正常' && (<>
                     {r.cert_no && <button onClick={() => reprint(r)}>重印</button>}{' '}
+                    {r.cert_no && <button onClick={() => reprintThai(r)}>泰文版</button>}{' '}
                     <button onClick={() => reissueCert(r)}>補發證書</button>{' '}
                     {r.student_no && <button onClick={() => reissueTranscript(r)}>補發成績單</button>}</>)}</td>
                 </tr>
