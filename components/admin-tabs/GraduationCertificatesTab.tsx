@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
-import { openGraduationPdf, latestPrincipal, letterPrincipal, todayBangkok, confirmReissue } from '@/lib/graduationClient';
+import { openGraduationPdf, latestPrincipal, letterPrincipal, todayBangkok, confirmReissue, chooseCertLang, checkThaiName, CERT_LANG_LABEL } from '@/lib/graduationClient';
 
 type Cand = {
   enrollmentId: string; studentNo: string; name: string; className: string; seatNo: number; status: string;
@@ -114,19 +114,22 @@ export default function GraduationCertificatesTab() {
     try { await openGraduationPdf('/api/admin/graduation/pdf-thai', { ids: [c.cert!.id] }); } catch (e: any) { setMsg(e.message); }
   }
   async function reissue(c: Cand) {
+    const lang = await chooseCertLang();
+    if (!lang) return;
+    if (lang !== 'zh') { const bad = await checkThaiName(c.studentNo, c.name); if (bad) return setMsg(bad); }
     const reason = prompt(`補發 ${c.name} 的${c.cert!.cert_type}證書（舊證書將作廢）。\n請填補發原因（例：遺失）：`);
     if (!reason) return;
     const date = prompt('補發日期（YYYY-MM-DD）：', todayBangkok());
     if (!date) return;
     const pr = await latestPrincipal(); // 直接用現任校長，不另外詢問
     if (!pr) return setMsg('找不到現任校長姓名，請先到聘書設定或證書設定填寫校長');
-    if (!(await confirmReissue({ what: `${c.cert!.cert_type}證書`, who: `${c.name}（${c.className} ${c.seatNo} 號，學號 ${c.studentNo}）`, oldNo: c.cert!.cert_no, date, principal: pr, reason, certType: c.cert!.cert_type }))) return;
+    if (!(await confirmReissue({ what: `${c.cert!.cert_type}證書`, who: `${c.name}（${c.className} ${c.seatNo} 號，學號 ${c.studentNo}）`, oldNo: c.cert!.cert_no, date, principal: pr, reason, certType: c.cert!.cert_type, lang: CERT_LANG_LABEL[lang] }))) return;
     setBusy(true);
     try {
       const { data, error } = await supabase.rpc('reissue_graduation_certificate', { p_old_id: c.cert!.id, p_reason: reason, p_reissue_date: date, p_principal_name: pr });
       if (error) throw new Error(error.message);
       setMsg(`已補發：${(data as any).cert_no}`);
-      await openGraduationPdf('/api/admin/graduation/pdf', { ids: [(data as any).id] });
+      await openGraduationPdf('/api/admin/graduation/pdf', { ids: [(data as any).id], lang });
       await load();
     } catch (e: any) { setMsg('補發失敗：' + e.message); }
     setBusy(false);

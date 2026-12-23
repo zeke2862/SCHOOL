@@ -89,15 +89,12 @@ function Watermark({ text }: { text: string }) {
   );
 }
 
-export function CertificatesDocument({ rows, schoolLine1 = '泰國清萊雲南會館', schoolLine2 = '附屬美賽華雲學校', watermark }: { rows: CertificateRow[]; schoolLine1?: string; schoolLine2?: string; watermark?: string }) {
+export function CertificatePage({ r, schoolLine1 = '泰國清萊雲南會館', schoolLine2 = '附屬美賽華雲學校', watermark }: { r: CertificateRow; schoolLine1?: string; schoolLine2?: string; watermark?: string }) {
   const logo = readImg(path.join(IMG, 'school-logo.png'));
-  return (
-    <Document>
-      {rows.map((r, i) => {
         const yearsCn = cnNumber(r.years);
         const tail = r.cert_type === '畢業' ? '修業期滿，成績合格，准予畢業。' : '修業期滿，准予結業。';
         return (
-          <Page key={i} size="A4" style={s.page}>
+          <Page size="A4" style={s.page}>
             <Frame />
             {logo ? <Image src={logo} style={s.logo} /> : null}
             <Text style={s.title}>{spaced(r.cert_type + '證書')}</Text>
@@ -124,7 +121,12 @@ export function CertificatesDocument({ rows, schoolLine1 = '泰國清萊雲南�
             {watermark ? <Watermark text={watermark} /> : null}
           </Page>
         );
-      })}
+}
+
+export function CertificatesDocument({ rows, schoolLine1, schoolLine2, watermark }: { rows: CertificateRow[]; schoolLine1?: string; schoolLine2?: string; watermark?: string }) {
+  return (
+    <Document>
+      {rows.map((r, i) => <CertificatePage key={i} r={r} schoolLine1={schoolLine1} schoolLine2={schoolLine2} watermark={watermark} />)}
     </Document>
   );
 }

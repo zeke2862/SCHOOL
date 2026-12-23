@@ -42,7 +42,7 @@ export async function predictReissueNo(date: string, transcript = false): Promis
 }
 
 // 補發前的最後確認：列出誰、哪張作廢、新字號、日期、校長，按「確定」才送出。
-export async function confirmReissue(o: { what: string; who: string; oldNo?: string | null; date: string; principal?: string; reason: string; certType?: string | null; transcript?: boolean }): Promise<boolean> {
+export async function confirmReissue(o: { what: string; who: string; oldNo?: string | null; date: string; principal?: string; reason: string; certType?: string | null; transcript?: boolean; lang?: string }): Promise<boolean> {
   const no = await predictReissueNo(o.date, o.transcript);
   const lines = [
     `確定要補發${o.what}嗎？`,
@@ -50,6 +50,7 @@ export async function confirmReissue(o: { what: string; who: string; oldNo?: str
     `學生：${o.who}`,
     o.oldNo !== undefined ? `原證書：${o.oldNo ?? '（舊證書，未登錄字號）'} → 將標為「作廢」（不會刪除）` : '',
     o.certType ? `類別：${o.certType}` : '',
+    o.lang ? `格式：${o.lang}` : '',
     `新字號：${no ?? '（送出時編號）'}${no ? '（預估）' : ''}`,
     `補發日期：${o.date}`,
     o.principal !== undefined ? `校長：${o.principal}` : '',
@@ -61,3 +62,44 @@ export async function confirmReissue(o: { what: string; who: string; oldNo?: str
 }
 
 export const todayBangkok = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+
+// ── 補發證書：先選印哪種格式（中文／泰文／中泰） ──
+export type CertLang = 'zh' | 'th' | 'both';
+export const CERT_LANG_LABEL: Record<CertLang, string> = { zh: '中文', th: '泰文', both: '中泰（每人兩頁）' };
+
+// 跳出三個按鈕的選擇視窗；按「取消」或點背景回傳 null。
+export function chooseCertLang(): Promise<CertLang | null> {
+  return new Promise((resolve) => {
+    const back = document.createElement('div');
+    back.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:9999;display:flex;align-items:center;justify-content:center';
+    const box = document.createElement('div');
+    box.style.cssText = 'background:#fff;border-radius:10px;padding:20px 24px;min-width:280px;box-shadow:0 8px 30px rgba(0,0,0,.25);font-size:14px;color:#111';
+    box.innerHTML = '<div style="font-weight:700;margin-bottom:6px">補發證書格式</div><div style="font-size:12px;color:#666;margin-bottom:14px">請選擇要印哪一種</div>';
+    const done = (v: CertLang | null) => { back.remove(); resolve(v); };
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;margin-bottom:12px';
+    (['zh', 'th', 'both'] as CertLang[]).forEach((k) => {
+      const b = document.createElement('button');
+      b.textContent = k === 'zh' ? '中文' : k === 'th' ? '泰文' : '中泰';
+      b.style.cssText = 'flex:1;padding:10px 0;font-size:15px;cursor:pointer';
+      b.onclick = () => done(k);
+      row.appendChild(b);
+    });
+    const cancel = document.createElement('button');
+    cancel.textContent = '取消';
+    cancel.style.cssText = 'width:100%;padding:6px 0;cursor:pointer';
+    cancel.onclick = () => done(null);
+    box.appendChild(row); box.appendChild(cancel);
+    back.appendChild(box);
+    back.onclick = (e) => { if (e.target === back) done(null); };
+    document.body.appendChild(back);
+  });
+}
+
+// 選了泰文／中泰時，先確認這位學生有泰文姓名，免得補發登記完才發現印不出來。回傳錯誤訊息，沒問題回傳 null。
+export async function checkThaiName(studentNo: string | null, name: string): Promise<string | null> {
+  if (!studentNo) return `${name} 沒有學號，沒有泰文姓名可印`;
+  const { data } = await supabase.from('students').select('name, thai_name').eq('student_no', studentNo).maybeSingle();
+  if (!data || data.name !== name || !String(data.thai_name ?? '').trim()) return `${name}（學號 ${studentNo}）沒有泰文姓名，請先到「查詢學生」補上，再補發泰文版`;
+  return null;
+}

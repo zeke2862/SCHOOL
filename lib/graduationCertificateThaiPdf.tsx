@@ -27,6 +27,7 @@ export type ThaiCertificateRow = {
   zh_name: string;
   level: string; // 小學／初中／高中
   issue_date: string; // YYYY-MM-DD（西元）
+  reissue?: boolean; // 補發證書：編號旁加「ใบแทน」（代替／補發）
 };
 
 export const THAI_SIGNER = 'นางสาวอรทัย  เภาเจริญ';
@@ -57,18 +58,16 @@ function Watermark({ text }: { text: string }) {
   );
 }
 
-export function ThaiCertificatesDocument({ rows, signer = THAI_SIGNER, watermark }: { rows: ThaiCertificateRow[]; signer?: string; watermark?: string }) {
+export function ThaiCertificatePage({ r, signer = THAI_SIGNER, watermark }: { r: ThaiCertificateRow; signer?: string; watermark?: string }) {
   const seal = readImg(path.join(IMG, 'graduation', 'thai-seal.jpg'));
   const frame = readImg(path.join(IMG, 'graduation', 'frame-thai.png'));
-  return (
-    <Document>
-      {rows.map((r, i) => {
         const d = thaiDateParts(r.issue_date);
         return (
-          <Page key={i} size="A4" orientation="landscape" style={s.page}>
+          <Page size="A4" orientation="landscape" style={s.page}>
             {frame ? <Image src={frame} style={{ position: 'absolute', left: 0, top: 0, width: 842, height: 595 }} fixed /> : null}
             {/* 右上：เลขที่ ＋ 編號 */}
             <View style={{ position: 'absolute', right: 56, top: 34, flexDirection: 'row', alignItems: 'baseline' }}>
+              {r.reissue ? <Text style={{ fontSize: 16, fontWeight: 700 }}>ใบแทน  </Text> : null}
               <Text style={{ fontSize: 16, fontWeight: 700 }}>เลขที่  </Text>
               <Text style={{ fontSize: 18, fontWeight: 700 }}>{r.number}</Text>
             </View>
@@ -89,7 +88,12 @@ export function ThaiCertificatesDocument({ rows, signer = THAI_SIGNER, watermark
             {watermark ? <Watermark text={watermark} /> : null}
           </Page>
         );
-      })}
+}
+
+export function ThaiCertificatesDocument({ rows, signer, watermark }: { rows: ThaiCertificateRow[]; signer?: string; watermark?: string }) {
+  return (
+    <Document>
+      {rows.map((r, i) => <ThaiCertificatePage key={i} r={r} signer={signer} watermark={watermark} />)}
     </Document>
   );
 }

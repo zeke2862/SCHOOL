@@ -36,3 +36,43 @@ export function pdfResponse(buf: Buffer, filename: string) {
     headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${filename}"`, 'Cache-Control': 'no-store' },
   });
 }
+
+// ── 證書列印共用：把登記簿的資料列轉成中文版／泰文版證書要印的內容 ──
+import type { CertificateRow } from '@/lib/graduationCertificatePdf';
+import type { ThaiCertificateRow } from '@/lib/graduationCertificateThaiPdf';
+
+export async function zhRowsOf(usable: any[]): Promise<CertificateRow[]> {
+  const rows: CertificateRow[] = [];
+  for (const c of usable) {
+    rows.push({
+      cert_no: c.cert_no, cert_type: c.cert_type, level: c.level, years: c.years ?? (c.level === '小學' ? 6 : 3), student_no: c.student_no, name: c.name_snapshot,
+      gender: c.gender_snapshot, ethnicity: c.ethnicity_snapshot, age: c.age_snapshot, origin: c.origin_snapshot, issue_date: c.issue_date,
+      principal_name: c.principal_name, photo: await loadPhoto(c.student_no),
+    });
+  }
+  return rows;
+}
+
+// 泰文版需要學生資料的「泰文姓名」；沒有的列在 missing（呼叫端要整批不印）。
+// 舊學號曾被不同人重複使用：學號對到的學生姓名和證書上的姓名不同，不能拿來印。
+// 補發證書（kind = 補發）編號旁加「ใบแทน」。
+export async function thaiRowsOf(usable: any[]): Promise<{ rows: ThaiCertificateRow[]; missing: string[] }> {
+  const nos = [...new Set(usable.map((c) => c.student_no).filter(Boolean))] as string[];
+  const { data: stu } = nos.length ? await supabaseAdmin.from('students').select('student_no, name, thai_name').in('student_no', nos) : { data: [] as any[] };
+  const bySno = new Map((stu ?? []).map((x: any) => [x.student_no, x]));
+  const missing: string[] = [];
+  const rows: ThaiCertificateRow[] = [];
+  for (const c of usable) {
+    const st: any = c.student_no ? bySno.get(c.student_no) : null;
+    const thai = st && st.name === c.name_snapshot ? String(st.thai_name ?? '').trim() : '';
+    if (!thai) { missing.push(`${c.name_snapshot}${c.student_no ? `（學號 ${c.student_no}）` : '（無學號）'}`); continue; }
+    const year = Number(c.cert_year) || Number(String(c.issue_date).slice(0, 4));
+    const num = c.seq != null ? `${c.seq}/${year + 543}` : `${String(c.cert_no).replace(/\D/g, '')}`;
+    rows.push({ number: num, thai_name: thai, zh_name: c.name_snapshot, level: c.level, issue_date: c.issue_date, reissue: c.kind === '補發' });
+  }
+  return { rows, missing };
+}
+
+export function missingThaiMessage(missing: string[]) {
+  return `以下 ${missing.length} 位沒有泰文姓名（或學號對到的姓名不同），請先到「查詢學生」補上泰文姓名：${missing.slice(0, 15).join('、')}${missing.length > 15 ? '…' : ''}`;
+}
