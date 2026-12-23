@@ -103,6 +103,9 @@ export default function LoginPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [resendAt, setResendAt] = useState(0);
+  // 寄驗證碼要一、兩秒：寄送中擋掉第二次點擊，避免寄出兩封不同驗證碼的信
+  const sendingRef = useRef(false);
+  const [sending, setSending] = useState(false);
   // 用驗證碼改密碼時，登入套件也會發出「密碼重設」事件；這時不要被下面的 useEffect 帶去另一頁
   const codeFlow = useRef(false);
   // 雙重驗證第二步：密碼通過後，帳號有登記驗證器就停在這裡要 6 位數字碼
@@ -171,11 +174,16 @@ export default function LoginPage() {
       setError('請先完成下方的人機驗證');
       return;
     }
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
     const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/change-password?recovery=1`,
       captchaToken: captchaToken ?? undefined,
     });
     turnstileRef.current?.reset(); // 驗證結果只能用一次
+    sendingRef.current = false;
+    setSending(false);
     if (resetErr) {
       setError('寄送重設密碼信失敗：' + resetErr.message);
       return;
@@ -601,11 +609,12 @@ export default function LoginPage() {
                 沒收到信？請先看垃圾信匣，一分鐘後可以
                 <button
                   type="button"
+                  disabled={sending}
                   className="keep-size"
                   onClick={(e) => (Date.now() < resendAt ? setError('剛寄出不久，請稍等一分鐘再重寄') : handleForgotPassword(e as unknown as React.FormEvent))}
                   style={{ background: 'none', border: 'none', padding: '0 2px', minHeight: 0, color: 'var(--primary-ink)', textDecoration: 'underline', cursor: 'pointer', fontSize: '12px' }}
                 >
-                  重新寄送
+                  {sending ? '寄送中…' : '重新寄送'}
                 </button>
                 。信裡的連結也一樣可以用。仍然收不到，請聯絡系統管理員協助重設。
               </p>
@@ -624,9 +633,10 @@ export default function LoginPage() {
               {error && <p style={{ color: '#A32D2D', fontSize: 13 }}>{error}</p>}
               <button
                 type="submit"
-                style={{ padding: 10, borderRadius: 8, background: 'var(--primary)', color: 'var(--on-primary)', border: 'none' }}
+                disabled={sending}
+                style={{ padding: 10, borderRadius: 8, background: sending ? '#999' : 'var(--primary)', color: 'var(--on-primary)', border: 'none' }}
               >
-                寄送驗證碼
+                {sending ? '寄送中…' : '寄送驗證碼'}
               </button>
             </form>
           )}
