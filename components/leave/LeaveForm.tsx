@@ -63,6 +63,7 @@ export default function LeaveForm(props: {
   const [to, setTo] = useState('');
   const [leaveType, setLeaveType] = useState('事假');
   const [reason, setReason] = useState('');
+  const [handover, setHandover] = useState<Record<string, string>>({}); // key = 班級|科目
   const [days, setDays] = useState<DayBlock[]>([]);
   const [options, setOptions] = useState<Record<string, TeacherOption[] | 'loading'>>({});
   const [note, setNote] = useState('');
@@ -136,6 +137,9 @@ export default function LeaveForm(props: {
 
   const chosen = useMemo(() => days.flatMap((d) => d.periods).filter((p) => p.selected), [days]);
   const teacherName = teachers.find((t) => t.id === teacherId)?.name ?? '';
+  // 進度移交按「班級＋科目」填一次，同一班同一科請多節不用重複打
+  const handoverKey = (p: PeriodRow) => `${p.classLabel}|${p.subject}`;
+  const handoverGroups = Array.from(new Map(chosen.map((p) => [handoverKey(p), p])).entries());
 
   async function submit() {
     if (!term) return alert('讀不到目前的學年學期，請稍後再試');
@@ -156,6 +160,7 @@ export default function LeaveForm(props: {
       substitute_teacher_id: p.substituteId || null,
       substitute_date: p.date,
       reason: reason.trim() || null,
+      ...(handover[handoverKey(p)]?.trim() ? { handover_note: handover[handoverKey(p)].trim() } : {}),
       leave_type: leaveType,
       leave_group: group,
       requested_by: userId,
@@ -173,12 +178,13 @@ export default function LeaveForm(props: {
         : `${teacherName} 共請假 ${rows.length} 節` +
           (noSub ? `，其中 ${noSub} 節還沒選代課老師（會先列為「待安排」，由教務處之後安排）` : '，每一節都已指定代課老師') +
           '。確定送出嗎？';
-    if (!confirm(msg)) return;
+    if (!confirm(msg + '\n\n提醒：系統上的進度移交不能取代當面交接，請與代課老師當面再說一次。')) return;
     setBusy(true);
     const { error } = await supabase.from('substitute_assignments').insert(rows);
     setBusy(false);
     if (error) {
       const dup = /uq_substitute_active_slot|duplicate key/i.test(error.message);
+      if (/handover_note/.test(error.message)) return alert('送出失敗：資料庫還沒有「教學進度移交」欄位，請系統管理員先執行 sql/187_leave_handover_note.sql。');
       alert(dup ? '其中有幾節已經登記過請假／代課了（同一班同一天同一節只能登記一次），請到下方清單查看，必要時先取消再重新登記。' : '送出失敗：' + error.message);
       return;
     }
@@ -197,6 +203,7 @@ export default function LeaveForm(props: {
     setFrom('');
     setTo('');
     setReason('');
+    setHandover({});
     if (mode === 'proxy') setTeacherId('');
     onDone?.();
   }
@@ -208,7 +215,7 @@ export default function LeaveForm(props: {
       {mode === 'proxy' && (
         <label style={{ display: 'block', fontSize: 13, marginBottom: 10 }}>
           請假的老師
-          <select value={teacherId} onChange={(e) => setTeacherId(e.target.value)} style={{ display: 'block', padding: 6, marginTop: 4, minWidth: 220 }}>
+          <select value={teacherId} onChange={(e) => { setTeacherId(e.target.value); setHandover({}); }} style={{ display: 'block', padding: 6, marginTop: 4, minWidth: 220 }}>
             <option value="">— 選擇老師 —</option>
             {teachers.map((t) => (
               <option key={t.id} value={t.id}>
@@ -293,6 +300,28 @@ export default function LeaveForm(props: {
           })}
         </div>
       ))}
+
+      {chosen.length > 0 && (
+        <div style={box}>
+          <div style={{ fontWeight: 'bold', fontSize: 13, marginBottom: 4 }}>教學進度移交（選填）</div>
+          <p style={{ fontSize: 12, color: 'var(--sub)', margin: '0 0 8px', lineHeight: 1.7 }}>
+            打在這裡，代課老師在通知和「我要代的課」都看得到。<b style={{ color: '#A36A00' }}>仍請與代課老師當面交接一次。</b>
+          </p>
+          {handoverGroups.map(([key, p]) => (
+            <label key={key} style={{ display: 'block', fontSize: 13, marginBottom: 8 }}>
+              {p.classLabel}／{p.subject}
+              <textarea
+                value={handover[key] ?? ''}
+                onChange={(e) => setHandover((h) => ({ ...h, [key]: e.target.value }))}
+                maxLength={500}
+                rows={3}
+                placeholder="例：上到第 3 課第 2 段；這節請小考第 1～2 課；作業收習作第 10 頁"
+                style={{ display: 'block', width: '100%', padding: 6, marginTop: 4, fontSize: 13, resize: 'vertical' }}
+              />
+            </label>
+          ))}
+        </div>
+      )}
 
       {chosen.length > 0 && (
         <button type="button" onClick={submit} disabled={busy} style={{ padding: '8px 18px', fontSize: 13, cursor: 'pointer' }}>

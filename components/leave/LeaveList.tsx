@@ -31,14 +31,66 @@ function Badge({ s }: { s: string }) {
   return <span style={{ color, fontWeight: 'bold' }}>{s}</span>;
 }
 
+// 進度移交另外查：sql/187 還沒執行時，只是看不到移交內容，清單本身照常顯示
+async function fetchHandoverNotes(ids: string[]): Promise<Record<string, string>> {
+  if (!ids.length) return {};
+  const { data } = await supabase.from('substitute_assignments').select('id, handover_note').in('id', ids);
+  return Object.fromEntries((data ?? []).filter((r: any) => r.handover_note).map((r: any) => [r.id, r.handover_note]));
+}
+
+function HandoverNote({ note }: { note?: string }) {
+  if (!note) return null;
+  return <div style={{ fontSize: 12, color: 'var(--sub)', marginTop: 4, whiteSpace: 'pre-wrap' }}>進度移交：{note}</div>;
+}
+
+/** 我要代的課（今天起已排定的），連同原任課老師打的進度移交 */
+export function MySubstituteList({ teacherId, teacherNames, refreshKey }: { teacherId: string; teacherNames: Record<string, string>; refreshKey: number }) {
+  const [rows, setRows] = useState<Row[]>([]);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  useEffect(() => {
+    (async () => {
+      const { data, error } = await supabase
+        .from('substitute_assignments')
+        .select(SELECT)
+        .eq('substitute_teacher_id', teacherId)
+        .eq('status', '已排定')
+        .gte('substitute_date', today())
+        .order('substitute_date')
+        .order('period_no')
+        .limit(100);
+      if (error) return setError(error.message);
+      setRows((data ?? []) as any);
+      setNotes(await fetchHandoverNotes((data ?? []).map((r: any) => r.id)));
+    })();
+  }, [teacherId, refreshKey]);
+
+  if (error) return <p style={{ fontSize: 12, color: '#A32D2D' }}>讀取代課清單失敗：{error}</p>;
+  if (!rows.length) return <p style={{ fontSize: 12, color: 'var(--sub)' }}>目前沒有要代的課。</p>;
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      {rows.map((r) => (
+        <div key={r.id} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 10, fontSize: 13 }}>
+          <b>{r.substitute_date}　第{r.period_no}節</b>　{r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : '社團'}／{r.subject}　原任課：{teacherNames[r.original_teacher_id] ?? '—'}
+          {notes[r.id] ? <HandoverNote note={notes[r.id]} /> : <div style={{ fontSize: 12, color: '#A36A00', marginTop: 4 }}>沒有填進度移交，請向原任課老師詢問。</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** 老師自己的請假紀錄（可取消還沒發生的） */
 export function MyLeaveList({ teacherId, teacherNames, refreshKey }: { teacherId: string; teacherNames: Record<string, string>; refreshKey: number }) {
   const [rows, setRows] = useState<Row[]>([]);
+  const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   async function load() {
     const { data, error } = await supabase.from('substitute_assignments').select(SELECT).eq('original_teacher_id', teacherId).order('substitute_date', { ascending: false }).limit(100);
     if (error) setError(error.message);
-    else setRows((data ?? []) as any);
+    else {
+      setRows((data ?? []) as any);
+      setNotes(await fetchHandoverNotes((data ?? []).map((r: any) => r.id)));
+    }
   }
   useEffect(() => {
     load();
@@ -68,7 +120,7 @@ export function MyLeaveList({ teacherId, teacherNames, refreshKey }: { teacherId
             <tr key={r.id} style={{ borderBottom: '1px solid var(--line)', color: r.status === '已取消' ? 'var(--sub)' : undefined }}>
               <td style={{ padding: 8 }}>{r.substitute_date}</td>
               <td style={{ padding: 8 }}>第{r.period_no}節</td>
-              <td style={{ padding: 8 }}>{r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : '社團'}／{r.subject}</td>
+              <td style={{ padding: 8 }}>{r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : '社團'}／{r.subject}<HandoverNote note={notes[r.id]} /></td>
               <td style={{ padding: 8 }}>{r.leave_type ?? '—'}</td>
               <td style={{ padding: 8 }}>{r.substitute_teacher_id ? teacherNames[r.substitute_teacher_id] ?? '—' : '尚未安排'}</td>
               <td style={{ padding: 8 }}><Badge s={r.status} /></td>

@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { resolveCurrentTerm } from '@/lib/academicTerm';
 import LeaveForm, { TeacherOption } from '@/components/leave/LeaveForm';
-import { MyLeaveList } from '@/components/leave/LeaveList';
+import { MyLeaveList, MySubstituteList } from '@/components/leave/LeaveList';
 import { StaffLeaveForm, StaffLeaveList } from '@/components/leave/StaffLeave';
 
 // 老師自己請假：只能替自己的課請假，順便選那一節有空堂的老師代課（也可以先不選，由教務處安排）。
@@ -54,6 +54,11 @@ export default function LeavePage() {
         送出後會通知教務主任，等「教務主任同意」才正式生效，代課老師也要等核准後才會收到通知，所以請您先與預定的代課老師聯絡，做好課程交接。不確定誰能代課也可以先不選，核准後狀態是「待安排」，教務處會再安排。只能替自己請假；臨時來不及登記，請洽教務處代為輸入。
         {term ? `（目前學期：${term.academic_year} ${term.term}）` : ''}
       </p>
+
+      <section style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 16, marginBottom: 24 }}>
+        <h2 style={{ fontSize: 14, marginBottom: 12 }}>我要代的課</h2>
+        <MySubstituteList teacherId={me.teacherId} teacherNames={Object.fromEntries(teachers.map((t) => [t.id, t.name]))} refreshKey={refreshKey} />
+      </section>
 
       <section style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 16, marginBottom: 24 }}>
         <h2 style={{ fontSize: 14, marginBottom: 12 }}>我要請假</h2>
