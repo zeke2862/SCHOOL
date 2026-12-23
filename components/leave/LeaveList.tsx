@@ -84,6 +84,35 @@ export function MyLeaveList({ teacherId, teacherNames, refreshKey }: { teacherId
   const [rows, setRows] = useState<Row[]>([]);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
+  // 正在補填／修改進度的那一列
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const editable = (r: Row) => (r.status === '待核准' || r.status === '待安排' || r.status === '已排定') && r.substitute_date >= today();
+  // 同一次請假的同班同科一起更新（跟請假表單「按班級科目填一次」一致）
+  const sameLesson = (r: Row) =>
+    rows.filter(
+      (x) =>
+        x.id === r.id ||
+        (editable(x) && !!r.leave_group && x.leave_group === r.leave_group && x.subject === r.subject && x.classes?.grade_level === r.classes?.grade_level && x.classes?.class_name === r.classes?.class_name),
+    );
+
+  async function saveNote(r: Row) {
+    if (!editing) return;
+    setSaving(true);
+    const { error } = await supabase.rpc('set_leave_handover', { p_ids: sameLesson(r).map((x) => x.id), p_note: editing.text });
+    setSaving(false);
+    if (error) {
+      return alert(/set_leave_handover/.test(error.message) ? '儲存失敗：資料庫還沒有這個功能，請系統管理員先執行 sql/188_edit_leave_handover.sql。' : '儲存失敗：' + error.message);
+    }
+    setEditing(null);
+    // 代課老師的通知信立刻寄出
+    supabase.auth.getSession().then(({ data }) => {
+      const token = data.session?.access_token;
+      if (token) fetch('/api/delegation/notify', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    });
+    await load();
+  }
+
   async function load() {
     const { data, error } = await supabase.from('substitute_assignments').select(SELECT).eq('original_teacher_id', teacherId).order('substitute_date', { ascending: false }).limit(100);
     if (error) setError(error.message);
@@ -120,7 +149,35 @@ export function MyLeaveList({ teacherId, teacherNames, refreshKey }: { teacherId
             <tr key={r.id} style={{ borderBottom: '1px solid var(--line)', color: r.status === '已取消' ? 'var(--sub)' : undefined }}>
               <td style={{ padding: 8 }}>{r.substitute_date}</td>
               <td style={{ padding: 8 }}>第{r.period_no}節</td>
-              <td style={{ padding: 8 }}>{r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : '社團'}／{r.subject}<HandoverNote note={notes[r.id]} /></td>
+              <td style={{ padding: 8 }}>{r.classes ? `${r.classes.grade_level}${r.classes.class_name}` : '社團'}／{r.subject}
+                {editing?.id === r.id ? (
+                  <div style={{ marginTop: 4 }}>
+                    <textarea
+                      value={editing.text}
+                      onChange={(e) => setEditing({ id: r.id, text: e.target.value })}
+                      maxLength={500}
+                      rows={3}
+                      autoFocus
+                      placeholder="例：上到第 3 課第 2 段；作業收習作第 10 頁"
+                      style={{ display: 'block', width: '100%', minWidth: 220, padding: 6, fontSize: 13, resize: 'vertical' }}
+                    />
+                    <div style={{ fontSize: 12, color: '#A36A00', margin: '4px 0' }}>
+                      {sameLesson(r).length > 1 ? `會一起更新這次請假同班同科的 ${sameLesson(r).length} 節。` : ''}仍請與代課老師當面交接一次。
+                    </div>
+                    <button onClick={() => saveNote(r)} disabled={saving} style={{ fontSize: 12, padding: '3px 10px', marginRight: 6 }}>{saving ? '儲存中…' : '儲存'}</button>
+                    <button onClick={() => setEditing(null)} disabled={saving} style={{ fontSize: 12, padding: '3px 10px' }}>取消</button>
+                  </div>
+                ) : (
+                  <>
+                    <HandoverNote note={notes[r.id]} />
+                    {editable(r) && (
+                      <button onClick={() => setEditing({ id: r.id, text: notes[r.id] ?? '' })} style={{ display: 'block', fontSize: 12, padding: '3px 10px', marginTop: 4 }}>
+                        {notes[r.id] ? '修改進度' : '補填進度'}
+                      </button>
+                    )}
+                  </>
+                )}
+              </td>
               <td style={{ padding: 8 }}>{r.leave_type ?? '—'}</td>
               <td style={{ padding: 8 }}>{r.substitute_teacher_id ? teacherNames[r.substitute_teacher_id] ?? '—' : '尚未安排'}</td>
               <td style={{ padding: 8 }}><Badge s={r.status} /></td>
