@@ -61,7 +61,7 @@ export function buildRoomPrintHtml(params: {
     )
     .join('')}</tbody></table>`;
 
-  const title = `華雲學校 ${academicYear}學年度 ${term} ${examSessionName}`;
+  const title = `華雲學校 佛曆 ${academicYear + 543} (${academicYear}) 學年度 ${term === '上學期' ? '上' : '下'} 學期　${examSessionName}`;
   const header = (sheetName: string) =>
     `<h1>${escapeHtml(title)}</h1><h2>${sheetName}　${escapeHtml(room.room_name)}</h2>${FILL_FIELDS}`;
 
