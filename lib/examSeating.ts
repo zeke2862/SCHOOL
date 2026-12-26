@@ -723,6 +723,12 @@ export type SignInRow = { classLabel: string; classSeatNo: number | null; studen
 export type SeatGridCell = { row: number; col: number; classLabel: string; classSeatNo: number | null; studentNo: string | null; name: string };
 export type RoomExportData = { roomName: string; gridSize: number; signInRows: SignInRow[]; seatGrid: SeatGridCell[] };
 
+/** 班名排序：直接用中文排序會把「乙」排在「甲」前面，所以先把天干換成數字再比 */
+export function compareClassLabels(a: string, b: string): number {
+  const key = (label: string) => label.replace(/[甲乙丙丁戊己庚辛]/g, (c) => String('甲乙丙丁戊己庚辛'.indexOf(c)));
+  return key(a).localeCompare(key(b), 'zh-Hant');
+}
+
 /** 依「班級」為第一排序、「原班座號」為第二排序，整理成簽到表要用的資料列 */
 export function buildSignInRows(seats: ExamRoomSeatRow[], classLabelMap: Record<string, string>): SignInRow[] {
   return seats
@@ -734,7 +740,7 @@ export function buildSignInRows(seats: ExamRoomSeatRow[], classLabelMap: Record<
       name: s.exam_seat_students?.students?.name ?? '',
     }))
     .sort((a, b) => {
-      const byClass = a.classLabel.localeCompare(b.classLabel, 'zh-Hant');
+      const byClass = compareClassLabels(a.classLabel, b.classLabel);
       if (byClass !== 0) return byClass;
       return (a.classSeatNo ?? 0) - (b.classSeatNo ?? 0);
     });

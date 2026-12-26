@@ -1,6 +1,6 @@
 // 考場座位表＋簽到表的列印版面（只負責組 HTML 字串，開視窗與列印由呼叫端處理）。
 // 兩份各自一頁 A4：座位表依實際排出的欄列數決定直式／橫式，簽到表固定直式。
-import { buildSignInRows, escapeHtml, type ExamRoom, type ExamRoomSeatRow } from './examSeating';
+import { buildSignInRows, compareClassLabels, escapeHtml, type ExamRoom, type ExamRoomSeatRow } from './examSeating';
 
 /** 兩份表頭都有的手寫欄位，一律留白給監考教師填 */
 const FILL_FIELDS = `<div class="fields">${['日期', '科目', '考場', '監考教師']
@@ -25,9 +25,7 @@ export function buildRoomPrintHtml(params: {
   const cellHeight = Math.min(28, Math.floor((landscape ? 140 : 220) / rows));
 
   // 黑白列印用底色區分班級（一間考場最多 4 班）：依班名順序為白、淺灰、中灰、斜線框
-  // 直接用中文排序會把「乙」排在「甲」前面，所以先把天干換成數字再比
-  const sortKey = (id: string) => (classLabelMap[id] ?? '').replace(/[甲乙丙丁戊己庚辛]/g, (c) => String('甲乙丙丁戊己庚辛'.indexOf(c)));
-  const classIds = Array.from(new Set(seats.flatMap((s) => (s.class_id ? [s.class_id] : [])))).sort((a, b) => sortKey(a).localeCompare(sortKey(b), 'zh-Hant'));
+  const classIds = Array.from(new Set(seats.flatMap((s) => (s.class_id ? [s.class_id] : [])))).sort((a, b) => compareClassLabels(classLabelMap[a] ?? '', classLabelMap[b] ?? ''));
   const fillOf = (classId: string) => `fill${classIds.indexOf(classId) % 4}`;
   const legendHtml = classIds
     .map((id) => {
