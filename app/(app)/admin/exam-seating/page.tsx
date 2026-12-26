@@ -34,10 +34,9 @@ import {
   sendExamSession,
   listRoomSeats,
   listRosterStatus,
-  escapeHtml,
-  buildSignInRows,
   buildRoomExportData,
 } from '@/lib/examSeating';
+import { buildRoomPrintHtml } from '@/lib/examPrint';
 
 // ============================================================
 // 教務處【考試分班】頁
@@ -1046,57 +1045,7 @@ function RoomDetailModal({
   function handlePrint() {
     const w = window.open('', '_blank');
     if (!w) return;
-    const signInRows = buildSignInRows(seats, classLabelMap);
-    const bodyRows = signInRows
-      .map(
-        (r) =>
-          `<tr><td>${escapeHtml(r.classLabel)}</td><td>${escapeHtml(r.classSeatNo ?? '')}</td><td>${escapeHtml(r.studentNo ?? '')}</td><td>${escapeHtml(
-            r.name
-          )}</td><td></td></tr>`
-      )
-      .join('');
-
-    const bySeat = new Map(seats.map((s) => [`${s.row_no}-${s.col_no}`, s]));
-    let gridHtml = `<div style="display:grid;grid-template-columns:repeat(${room.grid_size}, 1fr);gap:3px;margin-top:10px;">`;
-    for (let row = 0; row < room.grid_size; row++) {
-      for (let col = 0; col < room.grid_size; col++) {
-        const seat = bySeat.get(`${row}-${col}`);
-        if (!seat) {
-          gridHtml += `<div style="border:1px solid var(--line-strong);border-radius:3px;height:52px;"></div>`;
-          continue;
-        }
-        const stu = seat.exam_seat_students;
-        const cls = seat.class_id ? classLabelMap[seat.class_id] ?? '' : '';
-        gridHtml += `<div style="border:1px solid #999;border-radius:3px;height:52px;padding:2px;font-size:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;">
-          <div style="color:var(--sub);">#${seat.seat_no}</div>
-          <div style="font-weight:600;">${escapeHtml(cls)}</div>
-          <div>${stu?.class_seat_no != null ? `座號${escapeHtml(stu.class_seat_no)} ` : ''}${escapeHtml(stu?.students?.name ?? '')}</div>
-        </div>`;
-      }
-    }
-    gridHtml += `</div>`;
-
-    w.document.write(`
-      <html><head><title>${escapeHtml(examSessionName)}－${escapeHtml(room.room_name)}</title>
-      <style>
-        @page { size: A4; margin: 12mm; }
-        body{font-family:sans-serif;padding:0;font-size:12px;}
-        h1{font-size:16px;margin:0 0 2px;} h2{font-size:12px;color:#666;margin:0 0 8px;font-weight:400;}
-        h3{font-size:13px;margin:14px 0 4px;}
-        table{border-collapse:collapse;width:100%;margin-top:4px;}
-        td,th{border:1px solid #999;padding:3px 6px;font-size:11px;text-align:center;}
-        .page{page-break-inside:avoid;}
-      </style></head><body>
-      <div class="page">
-        <h1>${escapeHtml(examSessionName)}</h1>
-        <h2>考場：${escapeHtml(room.room_name)}（座位數 ${room.seat_capacity}）</h2>
-        <h3>座位表</h3>
-        ${gridHtml}
-        <h3>簽到表（依班級、原班座號排序）</h3>
-        <table><thead><tr><th>班級</th><th>原班座號</th><th>學號</th><th>姓名</th><th>簽名</th></tr></thead>
-        <tbody>${bodyRows}</tbody></table>
-      </div>
-      </body></html>`);
+    w.document.write(buildRoomPrintHtml({ examSessionName, room, seats, classLabelMap }));
     w.document.close();
     w.focus();
     w.print();
