@@ -3,6 +3,7 @@ import { chunk, fetchAllPages } from './supabasePaging';
 import { getClubHiddenStudentNos } from './hiddenStudents';
 import { classSortKey } from './clubOrder';
 import { compareClassLabels } from './examSeating';
+import { classRank } from './schoolOrder';
 import type { CurrentTerm } from './academicTerm';
 
 // 人數統計共用邏輯（學生人數統計、社團人數現況）。
@@ -112,4 +113,34 @@ export async function loadClubHeadcounts(term: CurrentTerm): Promise<{ classes: 
     }
   }
   return { classes, clubs, skipped };
+}
+
+export type ClubItem = { name: string; students: HeadStudent[]; clubs: (ClubHeadcount & { label: string })[] };
+
+// 分班名稱裡的年級寫法（沿用社團名稱習慣：國小用國字），照全校年級順序
+const CLUB_GRADES = ['幼乙', '幼甲', '一', '二', '三', '四', '五', '六', '初一', '初二', '初三', '高一', '高二', '高三'];
+const clubRank = (label: string) => {
+  const i = CLUB_GRADES.findIndex((g) => label.startsWith(g));
+  return (i === -1 ? CLUB_GRADES.length : i) * 10 + classRank(label);
+};
+
+/**
+ * clubs 沒有「項目」欄位，項目靠名稱判斷：「硬筆-一仁」＝項目「硬筆」的分班「一仁」，沒有「-」的自成一項。
+ * 另有分班時，與項目同名的空社團（如「硬筆」0 人）併入項目不單獨列出；它若有社員仍列成一班，人數才不會漏。
+ */
+export function groupClubsByItem(clubs: ClubHeadcount[]): ClubItem[] {
+  const items = new Map<string, ClubItem['clubs']>();
+  for (const c of clubs) {
+    const [head, ...rest] = c.name.split(/[-－]/);
+    const item = head.trim();
+    const list = items.get(item) ?? [];
+    list.push({ ...c, label: rest.join('-').trim() || item });
+    items.set(item, list);
+  }
+  return Array.from(items, ([name, all]) => {
+    const list = all
+      .filter((c) => all.length === 1 || c.label !== name || c.students.length > 0)
+      .sort((a, b) => clubRank(a.label) - clubRank(b.label) || compareClassLabels(a.label, b.label));
+    return { name, clubs: list, students: list.flatMap((c) => c.students) };
+  }).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
 }

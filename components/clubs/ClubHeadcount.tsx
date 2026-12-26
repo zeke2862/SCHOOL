@@ -1,19 +1,55 @@
 'use client';
 
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { resolveCurrentTerm, type CurrentTerm } from '@/lib/academicTerm';
-import { countByGender, groupByGrade, loadClubHeadcounts, type Count } from '@/lib/studentHeadcount';
+import { countByGender, groupByGrade, groupClubsByItem, loadClubHeadcounts, type Count, type HeadClass, type HeadStudent } from '@/lib/studentHeadcount';
 
-const cell: CSSProperties = { textAlign: 'left', padding: '4px 8px', verticalAlign: 'top' };
-const num: CSSProperties = { ...cell, textAlign: 'right', whiteSpace: 'nowrap' };
 const line: CSSProperties = { borderTop: '1px solid var(--line)' };
 const sub: CSSProperties = { fontSize: 12, color: 'var(--sub)' };
+const inner: CSSProperties = { paddingLeft: 18 };
 
 const genderText = (c: Count) => `男 ${c.male}、女 ${c.female}${c.unknown ? `、性別未填 ${c.unknown}` : ''}`;
 
 type Data = { term: CurrentTerm } & Awaited<ReturnType<typeof loadClubHeadcounts>>;
 
-/** 社團入口的「社團人數現況」分頁：每個社團的總人數、原年級、原班級人數，全部直接列出 */
+/** 一層可展開的列：標題、人數、男女 */
+function Level({ title, note, students, children }: { title: string; note?: string; students: HeadStudent[]; children: ReactNode }) {
+  const count = countByGender(students);
+  return (
+    <details style={line}>
+      <summary style={{ cursor: 'pointer', padding: '7px 4px', fontSize: 13 }}>
+        <b>{title}</b>　{count.total} 人<span style={sub}>（{genderText(count)}）</span>
+        {note && <span style={sub}>　{note}</span>}
+      </summary>
+      <div style={inner}>{children}</div>
+    </details>
+  );
+}
+
+/** 某個分班的原年級分布，點年級再看原班級分布 */
+function Grades({ classes, students }: { classes: HeadClass[]; students: HeadStudent[] }) {
+  if (students.length === 0) return <p style={{ ...sub, margin: '4px 0 8px' }}>目前沒有學生。</p>;
+  const joined = new Set(students.map((s) => s.class_id));
+  const grades = groupByGrade(classes.filter((c) => joined.has(c.id)), students);
+  return (
+    <>
+      {grades.map((g) => {
+        const ids = new Set(g.classes.map((c) => c.id));
+        return (
+          <Level key={g.grade} title={g.grade} students={students.filter((s) => ids.has(s.class_id))}>
+            {g.classes.map((c) => (
+              <div key={c.id} style={{ ...line, padding: '5px 4px', fontSize: 13 }}>
+                {c.label}　{c.count.total} 人<span style={sub}>（{genderText(c.count)}）</span>
+              </div>
+            ))}
+          </Level>
+        );
+      })}
+    </>
+  );
+}
+
+/** 社團入口的「社團人數現況」分頁：項目 → 分班 → 原年級 → 原班級，逐層點開 */
 export default function ClubHeadcount() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +71,8 @@ export default function ClubHeadcount() {
     };
   }, []);
 
-  const all = countByGender(data?.clubs.flatMap((c) => c.students) ?? []);
+  const items = groupClubsByItem(data?.clubs ?? []);
+  const all = countByGender(items.flatMap((i) => i.students));
 
   return (
     <main style={{ maxWidth: 960, margin: '0 auto', padding: 24 }}>
@@ -48,57 +85,25 @@ export default function ClubHeadcount() {
       {data && (
         <>
           <p style={{ fontSize: 13, margin: '0 0 8px' }}>
-            {data.clubs.length} 個社團，合計 <b>{all.total}</b> 人（{genderText(all)}）
+            {items.length} 個項目，合計 <b>{all.total}</b> 人（{genderText(all)}）。點項目可逐層展開。
           </p>
           {data.skipped > 0 && <p style={{ ...sub, margin: '0 0 8px' }}>另有 {data.skipped} 筆在社紀錄因學生已離校或沒有本學期學籍，未計入。</p>}
-          {data.clubs.length === 0 && <p style={sub}>本學期尚未建立社團。</p>}
-          {data.clubs.map((club) => {
-            const count = countByGender(club.students);
-            const joined = new Set(club.students.map((s) => s.class_id));
-            const grades = groupByGrade(data.classes.filter((c) => joined.has(c.id)), club.students);
+          {items.length === 0 && <p style={sub}>本學期尚未建立社團。</p>}
+          {items.map((item) => {
+            // 沒有分班的單一社團：點開直接看年級，不多一層同名的分班
+            const single = item.clubs.length === 1 && item.clubs[0].label === item.name;
             return (
-              <section key={club.id} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 12, marginBottom: 12 }}>
-                <h2 style={{ fontSize: 14, margin: '0 0 6px' }}>
-                  {club.name}　總人數 {count.total} 人<span style={{ ...sub, fontWeight: 400 }}>（{genderText(count)}）</span>
-                </h2>
-                {count.total === 0 ? (
-                  <p style={{ ...sub, margin: 0 }}>目前沒有學生。</p>
+              <Level key={item.name} title={item.name} students={item.students} note={single ? undefined : `分 ${item.clubs.length} 班`}>
+                {single ? (
+                  <Grades classes={data.classes} students={item.students} />
                 ) : (
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                    <thead>
-                      <tr>
-                        <th style={cell}>原年級</th>
-                        <th style={num}>年級人數</th>
-                        <th style={num}>男</th>
-                        <th style={num}>女</th>
-                        {count.unknown > 0 && <th style={num}>性別未填</th>}
-                        <th style={cell}>原班級人數</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {grades.map((g) => (
-                        <tr key={g.grade} style={line}>
-                          <td style={{ ...cell, whiteSpace: 'nowrap' }}>{g.grade}</td>
-                          <td style={{ ...num, fontWeight: 600 }}>{g.count.total}</td>
-                          <td style={num}>{g.count.male}</td>
-                          <td style={num}>{g.count.female}</td>
-                          {count.unknown > 0 && <td style={num}>{g.count.unknown}</td>}
-                          <td style={cell}>
-                            <span style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 16px' }}>
-                              {g.classes.map((c) => (
-                                <span key={c.id} style={{ whiteSpace: 'nowrap' }}>
-                                  {c.label} <b>{c.count.total}</b>
-                                  <span style={sub}>（{genderText(c.count)}）</span>
-                                </span>
-                              ))}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                  item.clubs.map((club) => (
+                    <Level key={club.id} title={club.label} students={club.students}>
+                      <Grades classes={data.classes} students={club.students} />
+                    </Level>
+                  ))
                 )}
-              </section>
+              </Level>
             );
           })}
         </>
