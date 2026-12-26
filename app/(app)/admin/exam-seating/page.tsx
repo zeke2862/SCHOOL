@@ -34,6 +34,9 @@ import {
   sendExamSession,
   listRoomSeats,
   listRosterStatus,
+  createExamRoom,
+  deleteExamRoom,
+  computeAllocationClusters,
   buildRoomExportData,
 } from '@/lib/examSeating';
 import { buildRoomPrintHtml } from '@/lib/examPrint';
@@ -228,6 +231,12 @@ function ExamSessionEditor({
   const [savedGroups, setSavedGroups] = useState<string[][]>([]);
   const [savingGroups, setSavingGroups] = useState(false);
 
+  // 空教室考場（沒有自己班級的考場）：應試班級的暫存勾選、以及新增用的欄位
+  const [extraPicks, setExtraPicks] = useState<Record<string, string[]>>({});
+  const [emptyRoomName, setEmptyRoomName] = useState('');
+  const [emptyRoomCapacity, setEmptyRoomCapacity] = useState(30);
+  const [addingRoom, setAddingRoom] = useState(false);
+
   const [allRoomsReviewOpen, setAllRoomsReviewOpen] = useState(false);
   const [detailRoomId, setDetailRoomId] = useState<string | null>(null);
 
@@ -256,6 +265,12 @@ function ExamSessionEditor({
       setRooms(roomRows);
       const rcRows = await listExamRoomClasses(roomRows.map((r) => r.id));
       setRoomClasses(rcRows);
+      const ownerLabels = new Set(classRows.map((c) => c.label));
+      setExtraPicks(
+        Object.fromEntries(
+          roomRows.filter((r) => !ownerLabels.has(r.room_name)).map((r) => [r.id, rcRows.filter((x) => x.exam_room_id === r.id).map((x) => x.class_id)])
+        )
+      );
       const g = computeGroupsFromRoomClasses(roomRows, rcRows, classRows);
       setGroups(g);
       setSavedGroups(g);
@@ -303,6 +318,52 @@ function ExamSessionEditor({
 
   const groupsDirty = JSON.stringify([...groups].map((g) => [...g].sort())) !== JSON.stringify([...savedGroups].map((g) => [...g].sort()));
 
+  const extraDirty = Object.entries(extraPicks).some(([roomId, ids]) => {
+    const saved = roomClasses.filter((rc) => rc.exam_room_id === roomId).map((rc) => rc.class_id);
+    return [...ids].sort().join() !== saved.sort().join();
+  });
+
+  function toggleExtraPick(roomId: string, classId: string) {
+    setExtraPicks((prev) => {
+      const ids = prev[roomId] ?? [];
+      return { ...prev, [roomId]: ids.includes(classId) ? ids.filter((id) => id !== classId) : [...ids, classId] };
+    });
+  }
+
+  async function handleAddEmptyRoom() {
+    const name = emptyRoomName.trim();
+    setError(null);
+    if (!name) return setError('請輸入空教室名稱');
+    if (rooms.some((r) => r.room_name === name) || classOptions.some((c) => c.label === name)) {
+      return setError(`「${name}」跟現有的班級或考場同名，請換一個名稱`);
+    }
+    setAddingRoom(true);
+    try {
+      await createExamRoom(session.id, name, emptyRoomCapacity);
+      setEmptyRoomName('');
+      setMatrix(null);
+      setNotice(`已新增考場「${name}」，請勾選要到這間應試的班級`);
+      await reload();
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setAddingRoom(false);
+    }
+  }
+
+  async function handleDeleteEmptyRoom(room: ExamRoom) {
+    if (!confirm(`確定要刪除空教室考場「${room.room_name}」嗎？`)) return;
+    setError(null);
+    try {
+      await deleteExamRoom(room.id);
+      setMatrix(null);
+      await reload();
+      setNotice('已刪除考場。原本分到這間的班級，請重新試算人數並儲存。');
+    } catch (e: any) {
+      setError(e.message);
+    }
+  }
+
   function handleToggleGroup(ownerId: string, targetId: string) {
     setGroups((prev) => toggleGroupMember(prev, ownerId, targetId));
   }
@@ -314,10 +375,11 @@ function ExamSessionEditor({
     try {
       const assignments = rooms.map((r) => {
         const ownerId = labelToClassId[r.room_name];
-        const classIds = ownerId ? findGroupOf(groups, ownerId) : [];
+        const classIds = ownerId ? findGroupOf(groups, ownerId) : extraPicks[r.id] ?? [];
         return { examRoomId: r.id, classIds };
       });
       await saveAllRoomClassGroups(assignments);
+      setMatrix(null);
       setNotice('已儲存所有考場的應試班級');
       await reload();
     } catch (e: any) {
@@ -412,7 +474,9 @@ function ExamSessionEditor({
     }
   }
 
-  const allConfirmed = rooms.length > 0 && rooms.every((r) => r.confirmed);
+  // 還沒勾任何班級的空教室不需要座位表，不能讓它卡住【發送考場表】
+  const seatingRooms = rooms.filter((r) => labelToClassId[r.room_name] || roomClasses.some((rc) => rc.exam_room_id === r.id));
+  const allConfirmed = seatingRooms.length > 0 && seatingRooms.every((r) => r.confirmed);
   const [rosterStatus, setRosterStatus] = useState<RosterStatus[]>([]);
   const [downloadingExcel, setDownloadingExcel] = useState(false);
   useEffect(() => {
@@ -440,8 +504,8 @@ function ExamSessionEditor({
     setError(null);
     setDownloadingExcel(true);
     try {
-      const seatsByRoom = await Promise.all(rooms.map((r) => listRoomSeats(r.id)));
-      const exportData = rooms.map((r, i) => buildRoomExportData(r, seatsByRoom[i], classLabelMap));
+      const seatsByRoom = await Promise.all(seatingRooms.map((r) => listRoomSeats(r.id)));
+      const exportData = seatingRooms.map((r, i) => buildRoomExportData(r, seatsByRoom[i], classLabelMap));
       const XLSX = await import('@/lib/xlsxLite');
       const wb = XLSX.utils.book_new();
       const usedNames = new Set<string>();
@@ -564,7 +628,12 @@ function ExamSessionEditor({
                 ownerId ? (
                   <GroupPicker room={room} ownerId={ownerId} classOptions={classOptions} groups={groups} onToggle={handleToggleGroup} />
                 ) : (
-                  <p style={{ fontSize: 12, color: '#A32D2D', marginTop: 4 }}>找不到對應的班級資料（該班可能已異動），請重新整理頁面。</p>
+                  <EmptyRoomPicker
+                    picked={extraPicks[room.id] ?? []}
+                    classOptions={classOptions}
+                    onToggle={(classId) => toggleExtraPick(room.id, classId)}
+                    onDelete={() => handleDeleteEmptyRoom(room)}
+                  />
                 )
               ) : (
                 myClasses.length > 0 && (
@@ -578,12 +647,29 @@ function ExamSessionEditor({
         })}
       </div>
 
+      {session.status === '編排中' && (
+        <div style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 12, marginBottom: 12 }}>
+          <div style={{ fontSize: 13, marginBottom: 6 }}>新增空教室考場</div>
+          <p style={{ fontSize: 12, color: 'var(--sub)', marginBottom: 6 }}>沒有學生的教室（例如目前空著的教室）可以在這裡加為考場，只用於這次考試，不會新增班級。</p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>
+            <input value={emptyRoomName} onChange={(e) => setEmptyRoomName(e.target.value)} placeholder="教室名稱，例如 2年愛" style={{ fontSize: 13, padding: '4px 8px' }} />
+            <label>
+              座位數{' '}
+              <input type="number" min={1} max={49} value={emptyRoomCapacity} onChange={(e) => setEmptyRoomCapacity(Number(e.target.value))} style={{ width: 60, fontSize: 13, padding: '4px 8px' }} />
+            </label>
+            <button onClick={handleAddEmptyRoom} disabled={addingRoom} style={{ fontSize: 13, padding: '5px 14px' }}>
+              {addingRoom ? '新增中…' : '新增考場'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {session.status === '編排中' && rooms.length > 0 && (
         <div style={{ marginBottom: 16 }}>
-          <button onClick={handleSaveGroups} disabled={savingGroups || !groupsDirty} style={{ fontSize: 13, padding: '6px 16px', fontWeight: 600 }}>
+          <button onClick={handleSaveGroups} disabled={savingGroups || !(groupsDirty || extraDirty)} style={{ fontSize: 13, padding: '6px 16px', fontWeight: 600 }}>
             {savingGroups ? '儲存中…' : '儲存應試班級'}
           </button>
-          {groupsDirty && <span style={{ fontSize: 12, color: '#B08968', marginLeft: 8 }}>有尚未儲存的變更</span>}
+          {(groupsDirty || extraDirty) && <span style={{ fontSize: 12, color: '#B08968', marginLeft: 8 }}>有尚未儲存的變更</span>}
         </div>
       )}
 
@@ -605,17 +691,17 @@ function ExamSessionEditor({
           </div>
           {matrix &&
             (() => {
-              const multiGroups = savedGroups.filter((g) => g.length > 1);
-              if (multiGroups.length === 0) {
+              const clusters = computeAllocationClusters(roomClasses);
+              if (clusters.length === 0) {
                 return <p style={{ fontSize: 12, color: 'var(--sub)' }}>目前沒有共用考場的班級群組（每班都各自使用自己的考場，人數自動等於班級人數，不需要試算）。</p>;
               }
-              return multiGroups.map((group, i) => {
-                const groupRooms = group.map((cid) => rooms.find((r) => r.room_name === classLabelMap[cid])).filter((r): r is ExamRoom => !!r);
-                const groupClassOptions = classOptions.filter((c) => group.includes(c.id));
+              return clusters.map((cluster, i) => {
+                const groupRooms = rooms.filter((r) => cluster.roomIds.includes(r.id));
+                const groupClassOptions = classOptions.filter((c) => cluster.classIds.includes(c.id));
                 return (
                   <div key={i} style={{ marginBottom: 16 }}>
                     <div style={{ fontSize: 12, color: 'var(--sub)', marginBottom: 4 }}>群組：{groupClassOptions.map((c) => c.label).join('、')}</div>
-                    <AllocationMatrix matrix={matrix} rooms={groupRooms} classOptions={groupClassOptions} onEditCell={editMatrixCell} />
+                    <AllocationMatrix matrix={matrix} rooms={groupRooms} classOptions={groupClassOptions} roomClasses={roomClasses} onEditCell={editMatrixCell} />
                   </div>
                 );
               });
@@ -654,7 +740,7 @@ function ExamSessionEditor({
             發送考場表
           </button>
           <span style={{ fontSize: 12, color: 'var(--sub)', marginLeft: 8 }}>
-            {rooms.filter((r) => r.confirmed).length}/{rooms.length} 個考場已確認
+            {seatingRooms.filter((r) => r.confirmed).length}/{seatingRooms.length} 個考場已確認
           </span>
           {!allConfirmed && <p style={{ fontSize: 12, color: '#B08968', marginTop: 6 }}>提示：所有考場都需完成座位表【確認】後，才能發送考場表。</p>}
         </div>
@@ -743,17 +829,61 @@ function GroupPicker({
 }
 
 // ============================================================
+// 空教室考場的應試班級選單：沒有自己的班級，最多選 4 班；勾選的班級會把部分學生分到這間
+// ============================================================
+function EmptyRoomPicker({
+  picked,
+  classOptions,
+  onToggle,
+  onDelete,
+}: {
+  picked: string[];
+  classOptions: ClassOption[];
+  onToggle: (classId: string) => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div style={{ marginTop: 8, borderTop: '1px dashed var(--line)', paddingTop: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, color: 'var(--sub)', marginBottom: 4 }}>
+        <span>
+          空教室，應試班級（最多 {MAX_CLASSES_PER_ROOM} 班，已選 {picked.length}/{MAX_CLASSES_PER_ROOM}）
+        </span>
+        <button onClick={onDelete} style={{ fontSize: 12, padding: '2px 10px', color: '#A32D2D' }}>
+          刪除考場
+        </button>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: 4, maxHeight: 160, overflowY: 'auto' }}>
+        {classOptions
+          .filter((c) => c.headcount > 0)
+          .map((c) => {
+            const checked = picked.includes(c.id);
+            const disabled = !checked && picked.length >= MAX_CLASSES_PER_ROOM;
+            return (
+              <label key={c.id} style={{ fontSize: 12, display: 'flex', alignItems: 'center', gap: 4, color: disabled ? '#bbb' : 'var(--ink)' }}>
+                <input type="checkbox" checked={checked} disabled={disabled} onChange={() => onToggle(c.id)} />
+                {c.label}（{c.headcount}人）
+              </label>
+            );
+          })}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
 // 分配人數矩陣（班級 x 考場）
 // ============================================================
 function AllocationMatrix({
   matrix,
   rooms,
   classOptions,
+  roomClasses,
   onEditCell,
 }: {
   matrix: Record<string, Record<string, number>>;
   rooms: ExamRoom[];
   classOptions: ClassOption[];
+  roomClasses: ExamRoomClass[];
   onEditCell: (roomId: string, classId: string, value: number) => void;
 }) {
   return (
@@ -781,12 +911,16 @@ function AllocationMatrix({
                 <td style={cellStyle}>{c.label}</td>
                 {rooms.map((r) => (
                   <td key={r.id} style={cellStyle}>
-                    <input
-                      type="number"
-                      value={matrix[r.id]?.[c.id] ?? 0}
-                      onChange={(e) => onEditCell(r.id, c.id, Number(e.target.value))}
-                      style={{ width: 48, fontSize: 12, textAlign: 'center' }}
-                    />
+                    {roomClasses.some((rc) => rc.exam_room_id === r.id && rc.class_id === c.id) ? (
+                      <input
+                        type="number"
+                        value={matrix[r.id]?.[c.id] ?? 0}
+                        onChange={(e) => onEditCell(r.id, c.id, Number(e.target.value))}
+                        style={{ width: 48, fontSize: 12, textAlign: 'center' }}
+                      />
+                    ) : (
+                      '—'
+                    )}
                   </td>
                 ))}
                 <td style={{ ...cellStyle, color: rowOk ? '#2D6A2D' : '#A32D2D', fontWeight: 600 }}>

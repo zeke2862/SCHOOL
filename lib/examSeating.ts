@@ -417,6 +417,23 @@ export function computeGroupsFromRoomClasses(rooms: ExamRoom[], roomClasses: Exa
   return Object.values(groupsMap).filter((g) => g.length > 1);
 }
 
+/**
+ * 找出需要試算人數的「考場組」：彼此透過應試班級相連、且超過一間考場的班級與考場。
+ * 空教室考場沒有自己的班級，只能從 exam_room_classes 看出它跟哪些班級相連。
+ */
+export function computeAllocationClusters(roomClasses: ExamRoomClass[]): { classIds: string[]; roomIds: string[] }[] {
+  let clusters: { classIds: Set<string>; roomIds: Set<string> }[] = [];
+  for (const rc of roomClasses) {
+    const hits = clusters.filter((c) => c.classIds.has(rc.class_id) || c.roomIds.has(rc.exam_room_id));
+    const merged = {
+      classIds: new Set([rc.class_id, ...hits.flatMap((c) => Array.from(c.classIds))]),
+      roomIds: new Set([rc.exam_room_id, ...hits.flatMap((c) => Array.from(c.roomIds))]),
+    };
+    clusters = [...clusters.filter((c) => !hits.includes(c)), merged];
+  }
+  return clusters.filter((c) => c.roomIds.size > 1).map((c) => ({ classIds: Array.from(c.classIds), roomIds: Array.from(c.roomIds) }));
+}
+
 /** 找出某個班級目前所在的群組（包含自己）；如果沒有跟任何人共用考場，就回傳只有自己的陣列 */
 export function findGroupOf(groups: string[][], classId: string): string[] {
   return groups.find((g) => g.includes(classId)) ?? [classId];
