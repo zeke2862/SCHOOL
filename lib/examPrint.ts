@@ -44,14 +44,18 @@ export function buildRoomPrintHtml(params: {
   const signInRows = buildSignInRows(seats, classLabelMap);
   // 應考人數＝實際排到座位的學生數（沒填學生的空位不算）
   const expected = seats.filter((s) => s.class_id && s.exam_seat_students?.student_no).length;
-  // 列高隨人數縮放，讓簽到表（含下方人數欄）維持一頁
-  const rowHeight = Math.min(8, Math.floor((215 / Math.max(1, signInRows.length)) * 10) / 10);
-  const bodyRows = signInRows
+  // 簽到表分左右兩欄（先左欄由上到下，再接右欄）；列高依單欄列數縮放，維持一頁
+  const perColumn = Math.max(1, Math.ceil(signInRows.length / 2));
+  const rowHeight = Math.min(10, Math.floor((215 / perColumn) * 10) / 10);
+  const signInTable = (list: typeof signInRows) =>
+    `<table><colgroup><col style="width:15mm"><col style="width:9mm"><col style="width:18mm"><col style="width:23mm"><col></colgroup>
+  <thead><tr><th>班級</th><th>座號</th><th>學號</th><th>姓名</th><th>簽名</th></tr></thead>
+  <tbody>${list
     .map(
       (r) =>
         `<tr><td>${escapeHtml(r.classLabel)}</td><td>${escapeHtml(r.classSeatNo)}</td><td>${escapeHtml(r.studentNo)}</td><td>${escapeHtml(r.name)}</td><td></td></tr>`
     )
-    .join('');
+    .join('')}</tbody></table>`;
 
   const header = (sheetName: string) =>
     `<h1>${escapeHtml(examSessionName)}　${sheetName}</h1><h2>${escapeHtml(room.room_name)}</h2>${FILL_FIELDS}`;
@@ -75,11 +79,11 @@ export function buildRoomPrintHtml(params: {
   .seat.empty{border-color:#ccc;border-style:dashed;}
   .seat .no{color:#555;font-size:9px;}
   .seat .cls{font-weight:600;}
-  table{border-collapse:collapse;width:100%;}
-  th,td{border:1px solid #777;padding:0 6px;font-size:11px;line-height:1.1;text-align:center;}
+  .columns{display:grid;grid-template-columns:1fr 1fr;gap:4mm;align-items:start;}
+  table{border-collapse:collapse;width:100%;table-layout:fixed;}
+  th,td{border:1px solid #777;padding:0 2px;font-size:11px;line-height:1.1;text-align:center;overflow-wrap:anywhere;}
   th{height:7mm;}
   td{height:${rowHeight}mm;}
-  th:last-child{width:32%;}
   tr{break-inside:avoid;}
   .counts{display:flex;justify-content:space-between;margin-top:5mm;font-size:13px;break-inside:avoid;}
   .blank{display:inline-block;width:22mm;border-bottom:1px solid #000;}
@@ -90,8 +94,7 @@ export function buildRoomPrintHtml(params: {
 </section>
 <section class="sign-sheet">
   ${header('簽到表')}
-  <table><thead><tr><th>班級</th><th>原班座號</th><th>學號</th><th>姓名</th><th>簽名</th></tr></thead>
-  <tbody>${bodyRows}</tbody></table>
+  <div class="columns">${signInTable(signInRows.slice(0, perColumn))}${signInTable(signInRows.slice(perColumn))}</div>
   <div class="counts">
     <div>應考人數：${expected} 人</div>
     <div>實考人數：<span class="blank"></span> 人</div>
