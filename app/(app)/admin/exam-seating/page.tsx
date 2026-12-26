@@ -679,6 +679,8 @@ function ExamSessionEditor({
         <RoomDetailModal
           room={rooms.find((r) => r.id === detailRoomId)!}
           examSessionName={session.name}
+          academicYear={session.academic_year}
+          term={session.term}
           classLabelMap={classLabelMap}
           roomClasses={roomClasses.filter((rc) => rc.exam_room_id === detailRoomId)}
           rosterStatus={rosterStatus}
@@ -1010,6 +1012,8 @@ function SeatGrid({
 function RoomDetailModal({
   room,
   examSessionName,
+  academicYear,
+  term,
   classLabelMap,
   roomClasses,
   rosterStatus,
@@ -1018,6 +1022,8 @@ function RoomDetailModal({
 }: {
   room: ExamRoom;
   examSessionName: string;
+  academicYear: number;
+  term: string;
   classLabelMap: Record<string, string>;
   roomClasses: ExamRoomClass[];
   rosterStatus: RosterStatus[];
@@ -1045,7 +1051,7 @@ function RoomDetailModal({
   function handlePrint() {
     const w = window.open('', '_blank');
     if (!w) return;
-    w.document.write(buildRoomPrintHtml({ examSessionName, room, seats, classLabelMap }));
+    w.document.write(buildRoomPrintHtml({ examSessionName, academicYear, term, room, seats, classLabelMap }));
     w.document.close();
     w.focus();
     w.print();
