@@ -10,6 +10,7 @@ import { compareForSeat, SEAT_ORDER_OPTIONS, SeatOrder } from '@/lib/studentNoSo
 import { resolveCurrentTerm, estimateTermStart } from '@/lib/academicTerm';
 import { loadPhotoUrls, type PhotoMap } from '@/lib/studentPhotos';
 import StudentPhoto from '@/components/StudentPhoto';
+import { StudentHeadcountDialog } from '@/components/HeadcountDialogs';
 
 type ClassOption = { id: string; label: string; academic_year: number; grade_level: string; class_name: string };
 type EnrolledStudent = {
@@ -97,6 +98,9 @@ export default function StudentSearchPage() {
 
   const { caps } = useCaps();
   const canBatchMove = !!caps?.academic; // 批次調班只有教務（含教務主管、系統管理員）能用
+  // 人數統計要讀得到全校學籍才正確（RLS：系統管理員、教務、訓導），其他身分只讀得到自己班，不顯示按鈕
+  const canSeeHeadcount = !!caps && !caps.preview && (caps.sd || caps.ident.departments.some((d) => d.department === 'academic' || d.department === 'discipline'));
+  const [showHeadcount, setShowHeadcount] = useState(false);
 
   // 勾選學生 → 批次調班
   const [summaryRange, setSummaryRange] = useState('');
@@ -528,6 +532,13 @@ export default function StudentSearchPage() {
         「出缺席狀況」只計算<b>本學期</b>{summaryRange ? `（${summaryRange}）` : ''}的紀錄（曠課/遲到/病假/事假/公假），要看其他月份或過去學期的明細請到「學生出席紀錄查詢」頁面。
       </p>
       <ErrorBanner message={loadError} />
+
+      {canSeeHeadcount && (
+        <button onClick={() => setShowHeadcount(true)} style={{ padding: '8px 16px', fontWeight: 600, marginBottom: 12 }}>
+          學生人數統計
+        </button>
+      )}
+      {showHeadcount && <StudentHeadcountDialog onClose={() => setShowHeadcount(false)} />}
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
         <select value={classId} onChange={(e) => setClassId(e.target.value)} style={{ padding: 8, minWidth: 200 }}>
