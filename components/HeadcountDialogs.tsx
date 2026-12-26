@@ -6,7 +6,6 @@ import {
   countByGender,
   groupByGrade,
   loadActiveStudents,
-  loadClubHeadcounts,
   type Count,
   type HeadClass,
   type HeadStudent,
@@ -127,49 +126,6 @@ export function StudentHeadcountDialog({ onClose }: { onClose: () => void }) {
   return (
     <HeadcountModal title="學生人數統計" load={loadActiveStudents} onClose={onClose}>
       {({ classes, students }) => <BreakdownTable classes={classes} students={students} totalLabel="全校" />}
-    </HeadcountModal>
-  );
-}
-
-export function ClubHeadcountDialog({ onClose }: { onClose: () => void }) {
-  const [openAll, setOpenAll] = useState(false);
-  return (
-    <HeadcountModal title="社團人數現況" load={loadClubHeadcounts} onClose={onClose}>
-      {({ classes, clubs, skipped }) => {
-        const all = countByGender(clubs.flatMap((c) => c.students));
-        const genderText = (c: Count) => `男 ${c.male}、女 ${c.female}${c.unknown ? `、性別未填 ${c.unknown}` : ''}`;
-        return (
-          <>
-            <p style={{ fontSize: 13, margin: '0 0 8px' }}>
-              {clubs.length} 個社團，合計 <b>{all.total}</b> 人（{genderText(all)}）
-            </p>
-            {skipped > 0 && <p style={{ ...sub, margin: '0 0 8px' }}>另有 {skipped} 筆在社紀錄因學生已離校或沒有本學期學籍，未計入。</p>}
-            {clubs.length === 0 && <p style={sub}>本學期尚未建立社團。</p>}
-            {clubs.length > 0 && (
-              <button onClick={() => setOpenAll((v) => !v)} style={{ padding: '4px 12px', fontSize: 12, marginBottom: 8 }}>
-                {openAll ? '全部收合' : '全部展開'}
-              </button>
-            )}
-            {clubs.map((club) => {
-              const count = countByGender(club.students);
-              const joined = new Set(club.students.map((s) => s.class_id));
-              return (
-                // key 帶 openAll：按「全部展開／收合」時重設每一塊的開合狀態
-                <details key={`${club.id}-${openAll}`} open={openAll} style={{ ...line, padding: '6px 0' }}>
-                  <summary style={{ cursor: 'pointer', fontSize: 13 }}>
-                    <b>{club.name}</b>　{count.total} 人（{genderText(count)}）
-                  </summary>
-                  {count.total === 0 ? (
-                    <p style={{ ...sub, margin: '6px 0' }}>目前沒有學生。</p>
-                  ) : (
-                    <BreakdownTable classes={classes.filter((c) => joined.has(c.id))} students={club.students} totalLabel="本社合計" />
-                  )}
-                </details>
-              );
-            })}
-          </>
-        );
-      }}
     </HeadcountModal>
   );
 }

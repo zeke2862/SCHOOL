@@ -9,7 +9,6 @@ import { useDepartmentPermissions } from '@/lib/useDepartmentPermissions';
 import { hasDepartment } from '@/lib/departments';
 import ClassClubListPrint from '@/components/rollbook/ClassClubListPrint';
 import LocationPicker from '@/components/clubs/LocationPicker';
-import { ClubHeadcountDialog } from '@/components/HeadcountDialogs';
 import { classLocationLabel } from '@/lib/clubOrder';
 
 type Club = {
@@ -107,7 +106,6 @@ export default function AdminClubsPage() {
   const [termStart, setTermStart] = useState<string | null>(null);
   const [hiddenMembers, setHiddenMembers] = useState(0);
   const [printClasses, setPrintClasses] = useState<{ auto: boolean } | null>(null);
-  const [showHeadcount, setShowHeadcount] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -384,10 +382,6 @@ export default function AdminClubsPage() {
       <p style={{ fontSize: 12, color: 'var(--sub)', marginBottom: 16 }}>
         建立社團、指派指導老師、設定選社方式。學生選好社／電腦抽籤分發完成後，社團老師可到「社團點名冊」「社團成績輸入」操作自己社團的學生。
       </p>
-      <button onClick={() => setShowHeadcount(true)} style={{ padding: '8px 16px', fontWeight: 600, marginBottom: 16 }}>
-        社團人數現況
-      </button>
-      {showHeadcount && <ClubHeadcountDialog onClose={() => setShowHeadcount(false)} />}
       {error && <p style={{ fontSize: 13, color: '#A32D2D', marginBottom: 12 }}>{error}</p>}
 
       <section style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 16, marginBottom: 24 }}>

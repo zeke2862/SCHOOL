@@ -8,6 +8,7 @@ import TabLoading from '@/components/hub/TabLoading';
 const ClubRosterPage = dynamic(() => import('@/app/(app)/clubs/roster/page'), { loading: TabLoading });
 const ClubGradingPage = dynamic(() => import('@/app/(app)/clubs/grading/page'), { loading: TabLoading });
 const AdminClubsPage = dynamic(() => import('@/app/(app)/admin/clubs/page'), { loading: TabLoading });
+const ClubHeadcount = dynamic(() => import('@/components/clubs/ClubHeadcount'), { loading: TabLoading });
 const ClubProxyPage = dynamic(() => import('@/app/(app)/clubs/proxy/page'), { loading: TabLoading });
 
 export default function ClubsHubPage() {
@@ -19,6 +20,7 @@ export default function ClubsHubPage() {
         grading: () => <ClubGradingPage />,
         proxy: () => <ClubProxyPage />,
         admin: () => <AdminClubsPage />,
+        headcount: () => <ClubHeadcount />,
       }}
     />
   );

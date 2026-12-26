@@ -230,6 +230,7 @@ export const HUBS: HubDef[] = [
       { key: 'grading', label: '社團成績輸入', show: (c) => c.club || c.academic },
       { key: 'proxy', label: '班級選社代填（國小）', show: (c) => c.homeroom || c.academic, hint: '國小學生沒有帳號，由導師替全班填志願序或報名' },
       { key: 'admin', label: '社團管理與選社設定', show: (c) => c.academic },
+      { key: 'headcount', label: '社團人數現況', show: (c) => c.academic, hint: '各社團總人數、原年級與原班級人數' },
     ],
   },
   {
