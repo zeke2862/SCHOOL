@@ -25,7 +25,33 @@ export type HealthInput = {
   liveVsBackup: { table: string; backup: number; live: number }[];
   limits: { storageBytes: number; dbBytes: number };
   cloudBackupOff?: boolean; // 備份改存本機時，不再檢查雲端備份新舊
+  // 以下三項是 2026-12-26 新增，沒傳就不檢查（舊的呼叫端與單元測試不受影響）
+  missedSchedule?: { missed: boolean; latestAgeHours: number | null } | null; // 最近一次排程時間之後有沒有新的雲端備份
+  pendingJob?: PendingJobInfo | null; // 開始了但還沒做完的自動備份
+  localBackup?: LocalBackupInfo | null; // 學校電腦的本機備份（tools/local-backup 回報到 backup_runs）
 };
+
+export type PendingJobInfo = { ageHours: number; currentTable: string | null; tableIdx: number; totalTables: number; lastError: string | null; failures: number };
+export type LocalBackupInfo = {
+  latestStatus: 'running' | 'ok' | 'failed' | null;
+  latestStartedAgeHours: number | null;
+  latestMessage: string | null;
+  lastOkAgeHours: number | null; // null＝從來沒有成功過
+};
+
+/** 每日雲端備份排程的時間（UTC 18:00＝台北 02:00，見 vercel.json） */
+export const BACKUP_CRON_HOUR_UTC = 18;
+
+/**
+ * 純函式：最近一次「應該已經做完」的排程時間點之後，有沒有新的備份。
+ * 排程開始後 graceMin 分鐘內還算在做，所以改看前一天的排程。
+ */
+export function missedScheduledBackup(latestCreatedAtMs: number | null, nowMs: number, cronHourUtc = BACKUP_CRON_HOUR_UTC, graceMin = 45): boolean {
+  const d = new Date(nowMs);
+  let sched = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), cronHourUtc);
+  if (sched > nowMs - graceMin * 60000) sched -= 86400000;
+  return latestCreatedAtMs === null || latestCreatedAtMs < sched;
+}
 
 const MB = 1024 * 1024;
 export const DEFAULT_LIMITS = { storageBytes: 1024 * MB, dbBytes: 500 * MB }; // Supabase 免費方案：Storage 1 GB、資料庫 500 MB
@@ -80,6 +106,30 @@ export function evaluateHealth(input: HealthInput): { status: Level; alerts: Ale
     }
   }
 
+  // 【2026-12-26】12/25 凌晨的備份停在成績表、沒做完，但最新一份備份才 25 小時前，沒超過上面 30 小時的門檻，
+  // 健康檢查就顯示「正常」。現在直接看「開始了但沒做完的備份」和「今天的排程有沒有做成」。
+  const pj = input.pendingJob;
+  if (!input.cloudBackupOff && pj && pj.ageHours >= 1) {
+    const where = pj.currentTable ? `停在「${pj.currentTable}」（第 ${pj.tableIdx + 1} / ${pj.totalTables} 張表）` : '沒有讀到進度';
+    const why = pj.lastError ? `，最近一次錯誤：${pj.lastError.slice(0, 120)}` : '，可能是請求逾時被平台切斷';
+    add('critical', 'backup_incomplete', `雲端自動備份 ${Math.round(pj.ageHours)} 小時前開始，到現在還沒做完，${where}${why}。系統會自動接著做，明天請確認最新備份時間`);
+  } else if (!input.cloudBackupOff && input.missedSchedule?.missed) {
+    const age = input.missedSchedule.latestAgeHours;
+    add('critical', 'backup_missed', `今天凌晨 2 點的雲端自動備份沒有做成（最新一份備份是 ${age === null ? '找不到' : `${Math.round(age)} 小時前`}的），可能是排程沒有執行`);
+  }
+
+  const lb = input.localBackup;
+  if (lb) {
+    if (lb.latestStatus === 'running' && (lb.latestStartedAgeHours ?? 0) >= 1) {
+      add('warning', 'local_backup_stuck', `學校電腦的本機備份 ${Math.round(lb.latestStartedAgeHours ?? 0)} 小時前開始，做到一半就停了，可能是電腦進入睡眠或關機。請到備份電腦執行一次「立即備份」`);
+    } else if (lb.latestStatus === 'failed') {
+      add('warning', 'local_backup_failed', `學校電腦的本機備份失敗：${(lb.latestMessage ?? '沒有原因').slice(0, 120)}。請看 F 槽「備份紀錄.log」`);
+    }
+    if (lb.lastOkAgeHours === null || lb.lastOkAgeHours > 26) {
+      add('warning', 'local_backup_stale', lb.lastOkAgeHours === null ? '學校電腦的本機備份還沒有任何一次成功的紀錄' : `學校電腦的本機備份已經 ${Math.round(lb.lastOkAgeHours)} 小時沒有成功了（應該每天中午 12:30 做一次），請確認那台電腦有開機`);
+    }
+  }
+
   if (input.verify && !input.verify.ok) {
     add('critical', 'backup_verify', `最新備份驗證失敗：${input.verify.problems.slice(0, 3).join('；')}`);
   }
@@ -93,3 +143,10 @@ export function evaluateHealth(input: HealthInput): { status: Level; alerts: Ale
   return { status, alerts };
 }
 
+
+// 備份每天都是新的一次：同樣的備份問題隔天又發生，要再提醒，不能等 7 天
+const DAILY_KEYS = new Set(['backup_incomplete', 'backup_missed', 'backup_verify', 'local_backup_stuck', 'local_backup_failed', 'local_backup_stale']);
+/** 同樣的問題多久內不重複提醒：有備份問題時 20 小時，其他 7 天 */
+export function repeatWindowMs(alerts: Alert[]): number {
+  return alerts.some((a) => DAILY_KEYS.has(a.key)) ? 20 * 3600000 : 7 * 86400000;
+}

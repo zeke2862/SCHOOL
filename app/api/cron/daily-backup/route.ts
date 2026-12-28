@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { IS_DEMO } from '@/lib/demoMode';
 import { CLOUD_BACKUP, CLOUD_BACKUP_OFF_MESSAGE } from '@/lib/cloudBackup';
-import { startBackupJob, findResumableJob, stepBackupJob, putState } from '@/lib/backupJob';
+import { startBackupJob, findResumableJob, stepBackupJob, putState, type BackupJobState } from '@/lib/backupJob';
 
 // 每日自動備份（Vercel Cron 呼叫，見專案根目錄 vercel.json）。
 //
@@ -20,6 +20,13 @@ import { startBackupJob, findResumableJob, stepBackupJob, putState } from '@/lib
 //   （最多 MAX_CHAIN 輪），不必等下一次排程；
 // - 加上「租約」，同時有兩個排程實例（例如兩個排程時間點、或上一輪還沒結束）時不會重複做同一份；
 // - 兩個排程時間點仍然保留當作保險：萬一接力中斷，下一次排程會從存檔的進度接續。
+//
+// 【2026-12-26 再修正】
+// - 實際上 vercel.json 只有一個備份排程（免費方案最多 2 個，另一個給健康檢查），接力一斷就要等一整天。
+//   現在每個資料庫請求都有逾時與重試（lib/backupJob.ts），不會再整支卡到被平台切斷；
+// - 這一輪出錯時，先把錯誤原因與失敗次數記進進度檔、放掉租約，再自己呼叫自己重試（最多 MAX_CHAIN 輪）；
+// - 一小時後的健康檢查排程（app/api/cron/expire-temp-accounts）看到還沒做完的備份，會再叫一次這支 API 補做，
+//   同時發出「今天的雲端備份沒有做完」警告。
 export const maxDuration = 300;
 
 const CRON_STEP_BUDGET_MS = 200000; // 留 100 秒給收尾（寫 manifest、寫備份紀錄、接力呼叫）
@@ -50,9 +57,18 @@ export async function GET(req: NextRequest) {
   if (!CLOUD_BACKUP) return NextResponse.json({ success: true, skipped: true, reason: CLOUD_BACKUP_OFF_MESSAGE });
 
   const chain = Math.max(0, Number(new URL(req.url).searchParams.get('chain') ?? 0) || 0);
+  const callNext = async () => {
+    if (chain >= MAX_CHAIN) return false;
+    const next = new URL(req.url);
+    next.searchParams.set('chain', String(chain + 1));
+    fetch(next.toString(), { headers: { authorization: `Bearer ${expected}` }, signal: AbortSignal.timeout(4000) }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 2000)); // 給請求一點時間真的送出去
+    return true;
+  };
 
+  let state: BackupJobState | null = null;
   try {
-    let state = await findResumableJob(supabaseAdmin);
+    state = await findResumableJob(supabaseAdmin);
     if (state?.leaseUntil && new Date(state.leaseUntil).getTime() > Date.now()) {
       // 另一個排程實例正在做這一份，不要重複做
       return NextResponse.json({ success: true, busy: true, jobId: state.jobId });
@@ -75,18 +91,23 @@ export async function GET(req: NextRequest) {
       // 釋放租約，並自己再呼叫自己接著做下一輪（不等回應，只確認請求已送出）
       state.leaseUntil = null;
       await putState(supabaseAdmin, state).catch(() => {});
-      if (chain < MAX_CHAIN) {
-        const next = new URL(req.url);
-        next.searchParams.set('chain', String(chain + 1));
-        fetch(next.toString(), { headers: { authorization: `Bearer ${expected}` }, signal: AbortSignal.timeout(4000) }).catch(() => {});
-        await new Promise((r) => setTimeout(r, 2000)); // 給請求一點時間真的送出去
-      }
+      await callNext();
     }
     return NextResponse.json({ success: true, chain, ...progress });
   } catch (e: any) {
     console.error('[cron/daily-backup] failed:', e);
     const detail =
       e?.message || e?.error_description || e?.details || e?.hint || (typeof e === 'string' ? e : null) || JSON.stringify(e) || '未知錯誤';
-    return NextResponse.json({ error: detail }, { status: 500 });
+    // 記下失敗原因（健康檢查與警告會顯示），放掉租約，稍等一下再自己重試一輪
+    let retrying = false;
+    if (state) {
+      state.lastError = String(detail).slice(0, 300);
+      state.failures = (state.failures ?? 0) + 1;
+      state.leaseUntil = null;
+      await putState(supabaseAdmin, state).catch(() => {});
+      await new Promise((r) => setTimeout(r, 5000));
+      retrying = await callNext();
+    }
+    return NextResponse.json({ error: detail, retrying }, { status: 500 });
   }
 }

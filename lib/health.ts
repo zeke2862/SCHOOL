@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CLOUD_BACKUP } from './cloudBackup';
 import { verifyBackup } from './backupVerify';
-import { evaluateHealth, DEFAULT_LIMITS, type Alert, type Level, type Snapshot } from './healthEval';
+import { evaluateHealth, missedScheduledBackup, repeatWindowMs, DEFAULT_LIMITS, type Alert, type Level, type Snapshot, type PendingJobInfo, type LocalBackupInfo } from './healthEval';
+import { getPendingAutoJob } from './backupJob';
 import { previewPrune } from './backupRetention';
 import { sendMail } from './mailer';
 import { mailConfig } from './outbox';
@@ -55,11 +56,36 @@ export async function runHealthCheck(admin: SupabaseClient, opts: { verify: bool
   }
 
   const verify = opts.verify && CLOUD_BACKUP ? await verifyBackup(admin) : null;
+
+  // 【2026-12-26】做到一半的自動備份、今天的排程有沒有做成、學校電腦的本機備份
+  let pendingJob: PendingJobInfo | null = null;
+  let missedSchedule: { missed: boolean; latestAgeHours: number | null } | null = null;
+  if (CLOUD_BACKUP) {
+    try {
+      const p = await getPendingAutoJob(admin);
+      if (p) {
+        pendingJob = {
+          ageHours: (Date.now() - new Date(p.startedAt).getTime()) / 3600000,
+          currentTable: p.currentTable,
+          tableIdx: p.tableIdx,
+          totalTables: p.totalTables,
+          lastError: p.lastError,
+          failures: p.failures,
+        };
+      }
+    } catch {
+      /* 讀不到進度檔不影響其他檢查 */
+    }
+    const { data: lastAuto } = await admin.from('backups').select('created_at').order('created_at', { ascending: false }).limit(1);
+    const lastMs = lastAuto?.[0]?.created_at ? new Date(lastAuto[0].created_at).getTime() : null;
+    missedSchedule = { missed: missedScheduledBackup(lastMs, Date.now()), latestAgeHours: lastMs === null ? null : (Date.now() - lastMs) / 3600000 };
+  }
+  const localBackup = await readLocalBackupStatus(admin);
   const limits = {
     storageBytes: (Number(process.env.STORAGE_LIMIT_MB) || 1024) * MB,
     dbBytes: (Number(process.env.DB_LIMIT_MB) || 500) * MB,
   };
-  const { status, alerts } = evaluateHealth({ snapshot, pingMs, latestBackup, previousBackupTotalRows, verify, liveVsBackup, limits, cloudBackupOff: !CLOUD_BACKUP });
+  const { status, alerts } = evaluateHealth({ snapshot, pingMs, latestBackup, previousBackupTotalRows, verify, liveVsBackup, limits, cloudBackupOff: !CLOUD_BACKUP, pendingJob, missedSchedule, localBackup });
 
   let prune: { removeCount: number; freeMB: number } | null = null;
   try {
@@ -73,8 +99,25 @@ export async function runHealthCheck(admin: SupabaseClient, opts: { verify: bool
     checkedAt: new Date().toISOString(),
     status,
     alerts,
-    metrics: { snapshot, pingMs, latestBackup, liveVsBackup, limits, prune, verify },
+    metrics: { snapshot, pingMs, latestBackup, liveVsBackup, limits, prune, verify, pendingJob, missedSchedule, localBackup },
   };
+}
+
+/**
+ * 學校電腦的本機備份每次開始、結束都會寫一列到 backup_runs（sql/189、tools/local-backup/backup.mjs）。
+ * 資料表還沒建立、或電腦還沒更新到會回報的版本（一列都沒有）時回傳 null，不發警告。
+ */
+export async function readLocalBackupStatus(admin: SupabaseClient): Promise<LocalBackupInfo | null> {
+  try {
+    const { data: rows, error } = await admin.from('backup_runs').select('status, started_at, message').eq('source', 'local').order('started_at', { ascending: false }).limit(1);
+    if (error || !rows || rows.length === 0) return null;
+    const { data: ok } = await admin.from('backup_runs').select('finished_at').eq('source', 'local').eq('status', 'ok').order('finished_at', { ascending: false }).limit(1);
+    const hoursSince = (t: string | null | undefined) => (t ? (Date.now() - new Date(t).getTime()) / 3600000 : null);
+    const latest = rows[0] as { status: 'running' | 'ok' | 'failed'; started_at: string; message: string | null };
+    return { latestStatus: latest.status, latestStartedAgeHours: hoursSince(latest.started_at), latestMessage: latest.message, lastOkAgeHours: hoursSince(ok?.[0]?.finished_at) };
+  } catch {
+    return null;
+  }
 }
 
 /** 把檢查結果寫進 system_health_log，順便清掉 90 天前的紀錄 */
@@ -84,8 +127,20 @@ export async function logHealth(admin: SupabaseClient, source: 'cron' | 'manual'
 }
 
 /** 要用站內通知提醒開發人員的問題：空間快滿、備份沒做成 */
-const NOTIFY_KEYS = new Set(['storage', 'db_size', 'backup_missing', 'backup_stale', 'backup_verify']);
+const NOTIFY_KEYS = new Set([
+  'storage',
+  'db_size',
+  'backup_missing',
+  'backup_stale',
+  'backup_verify',
+  'backup_incomplete',
+  'backup_missed',
+  'local_backup_stuck',
+  'local_backup_failed',
+  'local_backup_stale',
+]);
 const NOTIFY_CATEGORY = '系統警告';
+
 
 /**
  * 空間快滿（≥70% 警告、≥90% 嚴重）或雲端備份沒做成時，發站內通知給開發人員（系統管理員 S）。
@@ -99,8 +154,8 @@ export async function maybeNotifyDevelopers(admin: SupabaseClient, report: Healt
 
   const { data: prev } = await admin.from('system_health_log').select('metrics').not('metrics->>notifiedAt', 'is', null).order('checked_at', { ascending: false }).limit(1);
   const last = (prev ?? [])[0]?.metrics as { notifiedAt?: string; notifiedKey?: string } | undefined;
-  if (last?.notifiedKey === nowKey && last.notifiedAt && Date.now() - new Date(last.notifiedAt).getTime() < 7 * 86400000) {
-    return { sent: 0, reason: '同樣的問題 7 天內已經通知過' };
+  if (last?.notifiedKey === nowKey && last.notifiedAt && Date.now() - new Date(last.notifiedAt).getTime() < repeatWindowMs(alerts)) {
+    return { sent: 0, reason: '同樣的問題最近已經通知過' };
   }
 
   const { data: devs } = await admin.from('app_users').select('id').eq('role', 'system_admin_s');
@@ -111,7 +166,7 @@ export async function maybeNotifyDevelopers(admin: SupabaseClient, report: Healt
   const message =
     `${critical ? '【嚴重】' : '【提醒】'}系統健康檢查：\n` +
     alerts.map((a) => `・${a.message}`).join('\n') +
-    `\n請到「開發人員區 → 系統健康檢查」查看，必要時按「立即清理」清掉舊備份。`;
+    `\n請到「開發人員區 → 系統健康檢查」查看。`;
   const rows = (teachers ?? []).map((t: any) => ({ teacher_id: t.id, category: NOTIFY_CATEGORY, message }));
   if (rows.length === 0) return { sent: 0, reason: '開發人員沒有對應的教職員資料' };
   const { error } = await admin.from('staff_notifications').insert(rows);
@@ -132,7 +187,7 @@ export async function maybeEmailAlerts(admin: SupabaseClient, report: HealthRepo
   const nowKey = keyOf(report.alerts);
   const lastEmailed = (prev ?? []).find((r: any) => r.metrics?.emailedAt);
   const sameAsLastEmailed = lastEmailed && keyOf(lastEmailed.alerts ?? []) === nowKey;
-  const recentlyEmailed = lastEmailed && Date.now() - new Date(lastEmailed.metrics.emailedAt).getTime() < 7 * 86400000;
+  const recentlyEmailed = lastEmailed && Date.now() - new Date(lastEmailed.metrics.emailedAt).getTime() < repeatWindowMs(report.alerts);
   if (sameAsLastEmailed && recentlyEmailed) return { sent: 0, reason: '同樣的問題最近已經寄過信' };
 
   const { data: admins } = await admin.from('app_users').select('id').eq('role', 'system_admin_s');

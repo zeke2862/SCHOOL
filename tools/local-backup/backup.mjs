@@ -4,7 +4,15 @@
 //   node tools/local-backup/backup.mjs --verify    只檢查磁碟上的備份能不能讀、內容有沒有變
 // 目的資料夾預設 F:\校務系統備份，可用環境變數 LOCAL_BACKUP_DIR 覆寫。
 // 金鑰讀專案根目錄的 .env.local，不會寫進備份資料夾。
+//
+// 【2026-12-26】做到一半停掉也要有人知道：
+//  * 開始時在備份資料夾放「進行中.txt」，結束（成功或失敗）才刪掉。下次 run.ps1／watchdog.ps1
+//    看到它還在，就知道上一次停在一半（電腦睡眠、關機），會跳出提醒。
+//  * 開始與結束都回報到雲端 backup_runs 表（sql/189），雲端每天的健康檢查會發站內警告。
+//    回報失敗不影響備份本身。
+//  * 整份備份失敗時，等 1 分鐘自動重試一次。
 import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync, readdirSync, appendFileSync, rmSync, cpSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +42,25 @@ async function api(path, init = {}) {
       if (attempt >= 4) throw new Error(`讀取失敗 ${path}：${e.message}`);
       await new Promise((r) => setTimeout(r, attempt * 3000));
     }
+  }
+}
+
+const MARKER = join(DEST, '進行中.txt');
+
+/** 回報到雲端 backup_runs（best effort：表還沒建、網路不通都不影響備份） */
+async function report(method, body, id) {
+  try {
+    const res = await fetch(URL_BASE + '/rest/v1/backup_runs' + (id ? `?id=eq.${id}` : ''), {
+      method,
+      headers: { apikey: KEY, Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) return null;
+    const rows = await res.json();
+    return rows?.[0]?.id ?? id ?? null;
+  } catch {
+    return null;
   }
 }
 
@@ -144,6 +171,7 @@ async function backupNow() {
   const total = Object.values(counts).reduce((a, b) => a + b, 0) + present.length;
   const mb = Object.values(files).reduce((a, f) => a + f.bytes, 0) / 1048576;
   log(`完成 ${name}：${tables.length} 張資料表、${total} 筆、登入帳號 ${users.length} 個、${mb.toFixed(1)} MB，已讀回驗證`);
+  return { tables: tables.length, rows: total, mb };
 }
 
 const download = async (path) => (await api(`/storage/v1/object/backup-uploads/${path}`)).json();
@@ -220,19 +248,48 @@ function verifyDisk() {
   if (bad.length) process.exitCode = 1;
 }
 
-try {
-  mkdirSync(DEST, { recursive: true });
-  if (process.argv.includes('--verify')) verifyDisk();
-  else {
+mkdirSync(DEST, { recursive: true });
+if (process.argv.includes('--verify')) {
+  try {
+    verifyDisk();
+  } catch (e) {
+    process.exitCode = 1;
+    console.log(`檢查失敗：${e.message}`);
+  }
+} else {
+  let runId = null;
+  try {
     if (!URL_BASE || !KEY) throw new Error('.env.local 缺少 NEXT_PUBLIC_SUPABASE_URL 或 SUPABASE_SERVICE_ROLE_KEY');
-    await backupNow();
+    if (existsSync(MARKER)) log(`注意：上一次備份沒有做完就停了（${readFileSync(MARKER, 'utf8').trim()}），這次重新完整備份`);
+    writeFileSync(MARKER, `${stamp()} 開始備份\n`, 'utf8');
+    runId = await report('POST', { source: 'local', host: hostname(), status: 'running' });
+
+    let result;
+    try {
+      result = await backupNow();
+    } catch (e) {
+      log(`第一次備份失敗：${e.message}，1 分鐘後重試`);
+      await new Promise((r) => setTimeout(r, 60000));
+      result = await backupNow();
+    }
     if (process.argv.includes('--history')) await backupHistory();
     // 資料庫結構的 SQL 一併放一份，重建系統時用得到
     cpSync(join(ROOT, 'sql'), join(DEST, '資料庫結構SQL'), { recursive: true });
-    writeFileSync(join(DEST, '最後狀態.txt'), `${stamp()} ${process.exitCode ? '部分失敗，請看 備份紀錄.log' : '成功'}\n`, 'utf8');
+    const status = process.exitCode ? '部分失敗，請看 備份紀錄.log' : '成功';
+    writeFileSync(join(DEST, '最後狀態.txt'), `${stamp()} ${status}\n`, 'utf8');
+    await report(
+      'PATCH',
+      { status: process.exitCode ? 'failed' : 'ok', finished_at: new Date().toISOString(), table_count: result.tables, row_count: result.rows, size_mb: Math.round(result.mb * 10) / 10, message: status },
+      runId
+    );
+  } catch (e) {
+    process.exitCode = 1;
+    log(`失敗：${e.message}`);
+    writeFileSync(join(DEST, '最後狀態.txt'), `${stamp()} 失敗：${e.message}\n`, 'utf8');
+    const body = { status: 'failed', finished_at: new Date().toISOString(), message: String(e.message).slice(0, 300) };
+    if (runId) await report('PATCH', body, runId);
+    else if (URL_BASE && KEY) await report('POST', { source: 'local', host: hostname(), ...body });
+  } finally {
+    rmSync(MARKER, { force: true });
   }
-} catch (e) {
-  process.exitCode = 1;
-  log(`失敗：${e.message}`);
-  writeFileSync(join(DEST, '最後狀態.txt'), `${stamp()} 失敗：${e.message}\n`, 'utf8');
 }
